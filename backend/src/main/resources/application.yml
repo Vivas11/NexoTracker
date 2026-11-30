@@ -25,6 +25,8 @@ spring:
     properties:
       hibernate:
         jdbc.time_zone: UTC
+        # Loads the participants and teams of a history page in a few queries instead of one per match.
+        default_batch_fetch_size: 50
   flyway:
     enabled: true
     locations: classpath:db/migration
@@ -86,6 +88,9 @@ app:
     api-key: ${RIOT_API_KEY:}
     connect-timeout: ${RIOT_CONNECT_TIMEOUT:5s}
     read-timeout: ${RIOT_READ_TIMEOUT:10s}
+  summoner:
+    # Minimum time between two refreshes of the same profile (each refresh costs four Riot calls).
+    refresh-cooldown: ${SUMMONER_REFRESH_COOLDOWN:2m}
   security:
     cors:
       # Comma-separated origin patterns. Empty = same-origin only.
