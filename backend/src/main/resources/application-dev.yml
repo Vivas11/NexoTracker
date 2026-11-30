@@ -1,0 +1,27 @@
+# Local development. Defaults match docker-compose.yml so `docker compose up -d db` + `./mvnw spring-boot:run`
+# works out of the box. These defaults are for a throwaway local database only.
+
+spring:
+  config:
+    # Local secrets (RIOT_API_KEY...) from the git-ignored .env file, whether the app is started from
+    # the repository root or from backend/.
+    import: optional:file:.env[.properties],optional:file:../.env[.properties]
+  datasource:
+    url: ${DB_URL:jdbc:mysql://localhost:${DB_PORT:3306}/${DB_NAME:nexotracker}}
+    username: ${DB_USERNAME:nexo}
+    password: ${DB_PASSWORD:nexo123}
+
+app:
+  security:
+    cors:
+      # Allows calling the API directly from `ng serve`.
+      allowed-origins: ${APP_SECURITY_CORS_ALLOWED_ORIGINS:http://localhost:4200}
+
+management:
+  endpoint:
+    health:
+      show-details: always
+
+logging:
+  level:
+    com.vivascruz.nexotracker: DEBUG

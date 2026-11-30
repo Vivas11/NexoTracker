@@ -1,0 +1,18 @@
+# Production. No defaults for secrets: the application refuses to start if they are missing.
+
+server:
+  # Trust X-Forwarded-* headers set by the reverse proxy / load balancer.
+  forward-headers-strategy: framework
+
+springdoc:
+  # The API contract stays available as JSON; enable the UI explicitly if you need it in production.
+  swagger-ui:
+    enabled: ${SWAGGER_UI_ENABLED:false}
+
+logging:
+  # One JSON object per line (Elastic Common Schema), ready for log aggregators.
+  structured:
+    format:
+      console: ecs
+  level:
+    com.vivascruz.nexotracker: INFO
