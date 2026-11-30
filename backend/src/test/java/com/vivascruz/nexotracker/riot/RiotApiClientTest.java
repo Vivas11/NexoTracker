@@ -10,6 +10,9 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 import com.vivascruz.nexotracker.common.exception.ExternalServiceException;
 import com.vivascruz.nexotracker.common.exception.ResourceNotFoundException;
 import com.vivascruz.nexotracker.riot.dto.RiotAccount;
+import com.vivascruz.nexotracker.riot.dto.RiotChampionMastery;
+import com.vivascruz.nexotracker.riot.dto.RiotLeagueEntry;
+import com.vivascruz.nexotracker.riot.dto.RiotMatch;
 import com.vivascruz.nexotracker.riot.dto.RiotSummoner;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -49,6 +52,18 @@ class RiotApiClientTest {
     }
 
     @Test
+    void resolvesAccountByPuuid() {
+        riot.expect(requestTo("https://asia.api.riotgames.com/riot/account/v1/accounts/by-puuid/p-1"))
+                .andRespond(withSuccess(
+                        """
+                        {"puuid":"p-1","gameName":"Nexo","tagLine":"OCE"}
+                        """,
+                        MediaType.APPLICATION_JSON));
+
+        assertThat(client.findAccountByPuuid("p-1", RiotServer.OC)).isEqualTo(new RiotAccount("p-1", "Nexo", "OCE"));
+    }
+
+    @Test
     void fetchesSummonerThroughPlatformRouting() {
         riot.expect(requestTo("https://la1.api.riotgames.com/lol/summoner/v4/summoners/by-puuid/p-1"))
                 .andRespond(withSuccess(
@@ -60,6 +75,63 @@ class RiotApiClientTest {
         RiotSummoner summoner = client.findSummonerByPuuid("p-1", RiotServer.LAN);
 
         assertThat(summoner).isEqualTo(new RiotSummoner("p-1", 4568, 1_700_000_000_000L, 312L));
+    }
+
+    @Test
+    void fetchesLeagueEntriesAndMasteries() {
+        riot.expect(requestTo("https://la1.api.riotgames.com/lol/league/v4/entries/by-puuid/p-1"))
+                .andRespond(withSuccess(
+                        """
+                        [{"leagueId":"x","queueType":"RANKED_SOLO_5x5","tier":"GOLD","rank":"II","leaguePoints":57,
+                          "wins":30,"losses":25,"hotStreak":true,"veteran":false}]
+                        """,
+                        MediaType.APPLICATION_JSON));
+        riot.expect(requestTo("https://la1.api.riotgames.com/lol/champion-mastery/v4/champion-masteries/by-puuid/p-1"))
+                .andRespond(withSuccess(
+                        """
+                        [{"puuid":"p-1","championId":157,"championLevel":12,"championPoints":150000,"lastPlayTime":1700000000000}]
+                        """,
+                        MediaType.APPLICATION_JSON));
+
+        assertThat(client.findLeagueEntries("p-1", RiotServer.LAN))
+                .containsExactly(new RiotLeagueEntry("RANKED_SOLO_5x5", "GOLD", "II", 57, 30, 25, true));
+        assertThat(client.findChampionMasteries("p-1", RiotServer.LAN))
+                .containsExactly(new RiotChampionMastery(157L, 12, 150000, 1_700_000_000_000L));
+    }
+
+    @Test
+    void fetchesMatchIdsWithPagingAndQueueFilterThroughSeaRouting() {
+        riot.expect(requestTo("https://sea.api.riotgames.com/lol/match/v5/matches/by-puuid/p-1/ids?start=10&count=5&queue=420"))
+                .andRespond(withSuccess(
+                        """
+                        ["OC1_2","OC1_1"]
+                        """,
+                        MediaType.APPLICATION_JSON));
+
+        assertThat(client.findMatchIds("p-1", RiotServer.OC, 10, 5, 420)).containsExactly("OC1_2", "OC1_1");
+    }
+
+    @Test
+    void fetchesMatch() {
+        riot.expect(requestTo("https://americas.api.riotgames.com/lol/match/v5/matches/LA1_1"))
+                .andRespond(withSuccess(
+                        """
+                        {"metadata":{"matchId":"LA1_1","participants":["p-1"]},
+                         "info":{"platformId":"LA1","queueId":420,"gameMode":"CLASSIC","gameDuration":1800,
+                                 "participants":[{"participantId":1,"puuid":"p-1","teamId":100,"win":true,"kills":7,
+                                                  "perks":{"styles":[{"style":8000,"selections":[{"perk":8005}]}]}}],
+                                 "teams":[{"teamId":100,"win":true,"objectives":{"baron":{"first":true,"kills":1}}}]}}
+                        """,
+                        MediaType.APPLICATION_JSON));
+
+        RiotMatch match = client.findMatch("LA1_1", RiotServer.LAN);
+
+        assertThat(match.metadata().matchId()).isEqualTo("LA1_1");
+        assertThat(match.info().gameDuration()).isEqualTo(1800L);
+        assertThat(match.info().participants().getFirst().kills()).isEqualTo(7);
+        assertThat(match.info().participants().getFirst().perks().styles().getFirst().selections().getFirst().perk())
+                .isEqualTo(8005);
+        assertThat(match.info().teams().getFirst().objectives().baron().kills()).isEqualTo(1);
     }
 
     @Test
