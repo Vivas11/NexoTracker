@@ -34,10 +34,8 @@ spring:
     baseline-on-migrate: true
     baseline-version: 1
   cache:
-    # Rankings change slowly and every visitor asks for the same pages: keep them for a few minutes.
-    cache-names: riot-apex-leagues,riot-league-entries
-    caffeine:
-      spec: maximumSize=500,expireAfterWrite=${RANKINGS_CACHE_TTL:10m}
+    # Caffeine caches of Riot data; each lifetime is set under app.cache (see CacheConfig).
+    type: caffeine
   jackson:
     default-property-inclusion: non_null
   web:
@@ -93,6 +91,10 @@ app:
     api-key: ${RIOT_API_KEY:}
     connect-timeout: ${RIOT_CONNECT_TIMEOUT:5s}
     read-timeout: ${RIOT_READ_TIMEOUT:10s}
+  cache:
+    rankings-ttl: ${RANKINGS_CACHE_TTL:10m}
+    champion-rotation-ttl: ${CHAMPION_ROTATION_CACHE_TTL:1h}
+    platform-status-ttl: ${PLATFORM_STATUS_CACHE_TTL:2m}
   summoner:
     # Minimum time between two refreshes of the same profile (each refresh costs four Riot calls).
     refresh-cooldown: ${SUMMONER_REFRESH_COOLDOWN:2m}

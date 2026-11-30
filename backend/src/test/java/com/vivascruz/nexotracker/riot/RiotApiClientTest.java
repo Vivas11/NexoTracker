@@ -15,6 +15,7 @@ import com.vivascruz.nexotracker.riot.dto.RiotChampionMastery;
 import com.vivascruz.nexotracker.riot.dto.RiotLeagueEntry;
 import com.vivascruz.nexotracker.riot.dto.RiotLeagueList;
 import com.vivascruz.nexotracker.riot.dto.RiotMatch;
+import com.vivascruz.nexotracker.riot.dto.RiotPlatformStatus;
 import com.vivascruz.nexotracker.riot.dto.RiotSummoner;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -171,6 +172,32 @@ class RiotApiClientTest {
         assertThat(client.findActiveGame("p-1", RiotServer.LAN))
                 .map(RiotActiveGame::gameId)
                 .contains(123L);
+    }
+
+    @Test
+    void fetchesChampionRotationAndSnakeCasePlatformStatus() {
+        riot.expect(requestTo("https://euw1.api.riotgames.com/lol/platform/v3/champion-rotations"))
+                .andRespond(withSuccess(
+                        """
+                        {"freeChampionIds":[1,2],"freeChampionIdsForNewPlayers":[18],"maxNewPlayerLevel":10}
+                        """,
+                        MediaType.APPLICATION_JSON));
+        riot.expect(requestTo("https://euw1.api.riotgames.com/lol/status/v4/platform-data"))
+                .andRespond(withSuccess(
+                        """
+                        {"id":"EUW1","name":"EU West","maintenances":[],
+                         "incidents":[{"id":7,"incident_severity":"warning","created_at":"2026-11-30T10:00:00Z",
+                                       "titles":[{"locale":"en_US","content":"Login issues"}],"updates":[]}]}
+                        """,
+                        MediaType.APPLICATION_JSON));
+
+        assertThat(client.findChampionRotation(RiotServer.EUW).freeChampionIds()).containsExactly(1, 2);
+        RiotPlatformStatus status = client.findPlatformStatus(RiotServer.EUW);
+        assertThat(status.incidents()).singleElement().satisfies(incident -> {
+            assertThat(incident.incidentSeverity()).isEqualTo("warning");
+            assertThat(incident.createdAt()).isEqualTo("2026-11-30T10:00:00Z");
+            assertThat(incident.titles().getFirst().content()).isEqualTo("Login issues");
+        });
     }
 
     @Test

@@ -7,9 +7,11 @@ import com.vivascruz.nexotracker.common.exception.ResourceNotFoundException;
 import com.vivascruz.nexotracker.riot.dto.RiotAccount;
 import com.vivascruz.nexotracker.riot.dto.RiotActiveGame;
 import com.vivascruz.nexotracker.riot.dto.RiotChampionMastery;
+import com.vivascruz.nexotracker.riot.dto.RiotChampionRotation;
 import com.vivascruz.nexotracker.riot.dto.RiotLeagueEntry;
 import com.vivascruz.nexotracker.riot.dto.RiotLeagueList;
 import com.vivascruz.nexotracker.riot.dto.RiotMatch;
+import com.vivascruz.nexotracker.riot.dto.RiotPlatformStatus;
 import com.vivascruz.nexotracker.riot.dto.RiotSummoner;
 import java.net.URI;
 import java.util.List;
@@ -159,6 +161,23 @@ public class RiotApiClient {
         } catch (ResourceNotFoundException notInGame) {
             return Optional.empty();
         }
+    }
+
+    /** champion-v3: free champion rotation. Uses platform routing; cached (changes weekly). */
+    @Cacheable(CacheConfig.CHAMPION_ROTATIONS)
+    public RiotChampionRotation findChampionRotation(RiotServer server) {
+        URI uri = uri(server.platformHost() + "/lol/platform/v3/champion-rotations")
+                .build()
+                .toUri();
+        return get(
+                uri, ParameterizedTypeReference.forType(RiotChampionRotation.class), "Champion rotation was not found");
+    }
+
+    /** lol-status-v4: maintenances and incidents. Uses platform routing; cached for a couple of minutes. */
+    @Cacheable(CacheConfig.PLATFORM_STATUS)
+    public RiotPlatformStatus findPlatformStatus(RiotServer server) {
+        URI uri = uri(server.platformHost() + "/lol/status/v4/platform-data").build().toUri();
+        return get(uri, ParameterizedTypeReference.forType(RiotPlatformStatus.class), "Server status was not found");
     }
 
     /** Template encoded at build time; URI variables (Riot IDs with spaces or accents) encoded separately. */
