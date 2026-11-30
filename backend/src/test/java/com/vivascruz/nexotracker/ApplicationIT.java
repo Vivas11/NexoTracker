@@ -41,6 +41,8 @@ class ApplicationIT {
                 .andExpect(jsonPath("$.paths['/summoners/{server}/{gameName}/{tagLine}']").exists())
                 .andExpect(jsonPath("$.paths['/summoners/{puuid}/matches']").exists())
                 .andExpect(jsonPath("$.paths['/matches/{matchId}']").exists())
+                .andExpect(jsonPath("$.paths['/rankings/{server}/{queue}']").exists())
+                .andExpect(jsonPath("$.paths['/summoners/{puuid}/live-game']").exists())
                 .andExpect(jsonPath("$.paths['/summoner/getSummonerByTag']").exists());
     }
 
