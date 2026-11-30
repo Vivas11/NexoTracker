@@ -43,6 +43,10 @@ class ApplicationIT {
                 .andExpect(jsonPath("$.paths['/matches/{matchId}']").exists())
                 .andExpect(jsonPath("$.paths['/rankings/{server}/{queue}']").exists())
                 .andExpect(jsonPath("$.paths['/summoners/{puuid}/live-game']").exists())
+                .andExpect(jsonPath("$.paths['/champions/rotation/{server}']").exists())
+                .andExpect(jsonPath("$.paths['/champions/{championName}/stats']").exists())
+                .andExpect(jsonPath("$.paths['/summoners/{puuid}/champion-stats']").exists())
+                .andExpect(jsonPath("$.paths['/servers/{server}/status']").exists())
                 .andExpect(jsonPath("$.paths['/summoner/getSummonerByTag']").exists());
     }
 
