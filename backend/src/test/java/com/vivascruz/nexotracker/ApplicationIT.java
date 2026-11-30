@@ -38,6 +38,9 @@ class ApplicationIT {
         mockMvc.perform(get("/v3/api-docs"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.info.title").value("NexoTracker API"))
+                .andExpect(jsonPath("$.paths['/summoners/{server}/{gameName}/{tagLine}']").exists())
+                .andExpect(jsonPath("$.paths['/summoners/{puuid}/matches']").exists())
+                .andExpect(jsonPath("$.paths['/matches/{matchId}']").exists())
                 .andExpect(jsonPath("$.paths['/summoner/getSummonerByTag']").exists());
     }
 
