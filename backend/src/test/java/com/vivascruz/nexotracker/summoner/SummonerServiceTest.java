@@ -3,18 +3,25 @@ package com.vivascruz.nexotracker.summoner;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.vivascruz.nexotracker.common.exception.BadRequestException;
+import com.vivascruz.nexotracker.common.exception.ResourceNotFoundException;
 import com.vivascruz.nexotracker.riot.RiotApiClient;
 import com.vivascruz.nexotracker.riot.RiotServer;
 import com.vivascruz.nexotracker.riot.dto.RiotAccount;
+import com.vivascruz.nexotracker.riot.dto.RiotChampionMastery;
+import com.vivascruz.nexotracker.riot.dto.RiotLeagueEntry;
 import com.vivascruz.nexotracker.riot.dto.RiotSummoner;
-import com.vivascruz.nexotracker.summoner.dto.SummonerResponse;
+import com.vivascruz.nexotracker.summoner.dto.SummonerProfileResponse;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -22,15 +29,23 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.transaction.PlatformTransactionManager;
 
-/** Pure unit tests: repository and Riot client mocked, real (generated) mapper. */
+/** Pure unit tests: repositories and Riot client mocked, real (generated) mapper, fixed clock. */
 @ExtendWith(MockitoExtension.class)
 class SummonerServiceTest {
 
+    private static final Instant NOW = Instant.parse("2026-11-30T12:00:00Z");
     private static final RiotAccount ACCOUNT = new RiotAccount("p-1", "Nexo", "LAN1");
 
     @Mock
-    private SummonerRepository repository;
+    private SummonerRepository summoners;
+
+    @Mock
+    private LeagueEntryRepository leagueEntries;
+
+    @Mock
+    private ChampionMasteryRepository masteries;
 
     @Mock
     private RiotApiClient riotApiClient;
@@ -39,44 +54,124 @@ class SummonerServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new SummonerService(repository, riotApiClient, new SummonerMapperImpl());
+        service = new SummonerService(
+                summoners,
+                leagueEntries,
+                masteries,
+                riotApiClient,
+                new SummonerMapperImpl(),
+                new SummonerProperties(Duration.ofMinutes(2)),
+                Clock.fixed(NOW, ZoneOffset.UTC),
+                mock(PlatformTransactionManager.class));
     }
 
     @Test
-    void storedSummonerIsServedFromTheDatabase() {
-        when(riotApiClient.findAccountByRiotId("Nexo", "LAN1", RiotServer.LAN)).thenReturn(ACCOUNT);
-        when(repository.findById("p-1"))
-                .thenReturn(Optional.of(new Summoner("p-1", "Nexo", "LAN1", "LAN", 29, 1_700_000_000_000L, 150L)));
+    void storedProfileIsServedWithoutCallingRiot() {
+        when(summoners.findFirstByServerAndNameIgnoreCaseAndTagIgnoreCase("LAN", "Nexo", "LAN1"))
+                .thenReturn(Optional.of(stored(NOW.minus(Duration.ofHours(1)))));
+        when(leagueEntries.findByPuuidOrderByQueueTypeDesc("p-1"))
+                .thenReturn(List.of(new LeagueEntry("p-1", "RANKED_SOLO_5x5", "GOLD", "II", 57, 30, 25, false)));
 
-        SummonerResponse response = service.getByRiotId(" Nexo ", "LAN1", "lan");
+        SummonerProfileResponse profile = service.getProfile(" Nexo ", "LAN1", "lan");
 
-        assertThat(response)
-                .isEqualTo(new SummonerResponse("p-1", "Nexo", "LAN1", "LAN", 29, 1_700_000_000_000L, 150L));
-        verify(riotApiClient, never()).findSummonerByPuuid(anyString(), any());
-        verify(repository, never()).save(any());
+        assertThat(profile.puuid()).isEqualTo("p-1");
+        assertThat(profile.ranked()).singleElement().satisfies(entry -> {
+            assertThat(entry.tier()).isEqualTo("GOLD");
+            assertThat(entry.division()).isEqualTo("II");
+            assertThat(entry.leaguePoints()).isEqualTo(57);
+        });
+        verifyNoInteractions(riotApiClient);
     }
 
     @Test
-    void newSummonerIsFetchedFromRiotAndStored() {
+    void newProfileIsSynchronizedAndStoredWithRankedAndMasteries() {
+        when(summoners.findFirstByServerAndNameIgnoreCaseAndTagIgnoreCase("LAN", "Nexo", "LAN1"))
+                .thenReturn(Optional.empty());
         when(riotApiClient.findAccountByRiotId("Nexo", "LAN1", RiotServer.LAN)).thenReturn(ACCOUNT);
-        when(repository.findById("p-1")).thenReturn(Optional.empty());
+        when(summoners.findById("p-1")).thenReturn(Optional.empty());
+        stubRiotProfile();
+        when(summoners.save(any(Summoner.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        SummonerProfileResponse profile = service.getProfile("Nexo", "LAN1", "LAN");
+
+        assertThat(profile.server()).isEqualTo("LAN");
+        assertThat(profile.summonerLevel()).isEqualTo(150L);
+        assertThat(profile.lastUpdatedAt()).isEqualTo(NOW.toEpochMilli());
+
+        verify(leagueEntries).deleteByPuuid("p-1");
+        ArgumentCaptor<List<LeagueEntry>> savedEntries = listCaptor();
+        verify(leagueEntries).saveAll(savedEntries.capture());
+        assertThat(savedEntries.getValue()).singleElement().satisfies(entry -> {
+            assertThat(entry.getQueueType()).isEqualTo("RANKED_SOLO_5x5");
+            assertThat(entry.getDivision()).isEqualTo("II");
+        });
+
+        verify(masteries).deleteByPuuid("p-1");
+        ArgumentCaptor<List<ChampionMastery>> savedMasteries = listCaptor();
+        verify(masteries).saveAll(savedMasteries.capture());
+        assertThat(savedMasteries.getValue())
+                .singleElement()
+                .satisfies(mastery -> assertThat(mastery.getChampionId()).isEqualTo(157));
+    }
+
+    @Test
+    void refreshWithinTheCooldownDoesNotCallRiot() {
+        when(summoners.findById("p-1")).thenReturn(Optional.of(stored(NOW.minus(Duration.ofSeconds(30)))));
+        when(leagueEntries.findByPuuidOrderByQueueTypeDesc("p-1")).thenReturn(List.of());
+
+        SummonerProfileResponse profile = service.refresh("p-1");
+
+        assertThat(profile.name()).isEqualTo("Nexo");
+        verifyNoInteractions(riotApiClient);
+    }
+
+    @Test
+    void refreshAfterTheCooldownPicksUpRiotIdChanges() {
+        when(summoners.findById("p-1")).thenReturn(Optional.of(stored(NOW.minus(Duration.ofMinutes(10)))));
+        when(riotApiClient.findAccountByPuuid("p-1", RiotServer.LAN))
+                .thenReturn(new RiotAccount("p-1", "Renamed", "NEW"));
+        stubRiotProfile();
+        when(summoners.save(any(Summoner.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        SummonerProfileResponse profile = service.refresh("p-1");
+
+        assertThat(profile.name()).isEqualTo("Renamed");
+        assertThat(profile.tag()).isEqualTo("NEW");
+        assertThat(profile.lastUpdatedAt()).isEqualTo(NOW.toEpochMilli());
+    }
+
+    @Test
+    void untrackedPuuidIsNotFound() {
+        when(summoners.findById("unknown")).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.refresh("unknown")).isInstanceOf(ResourceNotFoundException.class);
+        assertThatThrownBy(() -> service.getMasteries("unknown", 5)).isInstanceOf(ResourceNotFoundException.class);
+        assertThatThrownBy(() -> service.getServerOf("unknown")).isInstanceOf(ResourceNotFoundException.class);
+        verifyNoInteractions(riotApiClient);
+    }
+
+    @Test
+    void unsupportedServerIsRejectedBeforeAnyLookup() {
+        assertThatThrownBy(() -> service.getProfile("Nexo", "LAN1", "XX")).isInstanceOf(BadRequestException.class);
+        verifyNoInteractions(riotApiClient, summoners);
+    }
+
+    private void stubRiotProfile() {
         when(riotApiClient.findSummonerByPuuid("p-1", RiotServer.LAN))
                 .thenReturn(new RiotSummoner("p-1", 29, 1_700_000_000_000L, 150L));
-        when(repository.save(any(Summoner.class))).thenAnswer(invocation -> invocation.getArgument(0));
-
-        SummonerResponse response = service.getByRiotId("Nexo", "LAN1", "LAN");
-
-        ArgumentCaptor<Summoner> saved = ArgumentCaptor.forClass(Summoner.class);
-        verify(repository).save(saved.capture());
-        assertThat(saved.getValue().getPuuid()).isEqualTo("p-1");
-        assertThat(saved.getValue().getServer()).isEqualTo("LAN");
-        assertThat(response.summonerLevel()).isEqualTo(150L);
-        assertThat(response.profileIconId()).isEqualTo(29);
+        when(riotApiClient.findLeagueEntries("p-1", RiotServer.LAN))
+                .thenReturn(List.of(new RiotLeagueEntry("RANKED_SOLO_5x5", "GOLD", "II", 57, 30, 25, false)));
+        when(riotApiClient.findChampionMasteries("p-1", RiotServer.LAN))
+                .thenReturn(List.of(new RiotChampionMastery(157L, 12, 150_000, 1_700_000_000_000L)));
+        when(leagueEntries.findByPuuidOrderByQueueTypeDesc("p-1")).thenReturn(List.of());
     }
 
-    @Test
-    void unsupportedServerIsRejectedBeforeCallingRiot() {
-        assertThatThrownBy(() -> service.getByRiotId("Nexo", "LAN1", "XX")).isInstanceOf(BadRequestException.class);
-        verifyNoInteractions(riotApiClient, repository);
+    private static Summoner stored(Instant lastUpdatedAt) {
+        return new Summoner("p-1", "Nexo", "LAN1", "LAN", 29, 1_700_000_000_000L, 150L, lastUpdatedAt.toEpochMilli());
+    }
+
+    @SuppressWarnings("unchecked")
+    private static <T> ArgumentCaptor<List<T>> listCaptor() {
+        return ArgumentCaptor.forClass((Class<List<T>>) (Class<?>) List.class);
     }
 }

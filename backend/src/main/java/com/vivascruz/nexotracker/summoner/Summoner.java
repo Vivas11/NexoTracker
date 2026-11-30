@@ -9,7 +9,8 @@ import java.util.Objects;
 /**
  * Local copy of a League of Legends summoner, identified by its Riot PUUID.
  *
- * <p>Works as a cache of the Riot API: once stored, the profile is served from the database.
+ * <p>Works as a cache of the Riot API: once stored, the profile is served from the database until the
+ * player asks for a refresh.
  */
 @Entity
 @Table(name = "summoner")
@@ -37,6 +38,10 @@ public class Summoner {
     @Column(name = "summoner_level")
     private Long summonerLevel;
 
+    /** Last synchronization with the Riot API (epoch milliseconds); {@code null} for legacy rows. */
+    @Column(name = "last_updated_at")
+    private Long lastUpdatedAt;
+
     protected Summoner() {
         // required by JPA
     }
@@ -48,7 +53,8 @@ public class Summoner {
             String server,
             Integer profileIconId,
             Long revisionDate,
-            Long summonerLevel) {
+            Long summonerLevel,
+            Long lastUpdatedAt) {
         this.puuid = puuid;
         this.name = name;
         this.tag = tag;
@@ -56,6 +62,25 @@ public class Summoner {
         this.profileIconId = profileIconId;
         this.revisionDate = revisionDate;
         this.summonerLevel = summonerLevel;
+        this.lastUpdatedAt = lastUpdatedAt;
+    }
+
+    /** Applies fresh Riot data; the PUUID never changes. */
+    void update(
+            String name,
+            String tag,
+            String server,
+            Integer profileIconId,
+            Long revisionDate,
+            Long summonerLevel,
+            Long lastUpdatedAt) {
+        this.name = name;
+        this.tag = tag;
+        this.server = server;
+        this.profileIconId = profileIconId;
+        this.revisionDate = revisionDate;
+        this.summonerLevel = summonerLevel;
+        this.lastUpdatedAt = lastUpdatedAt;
     }
 
     public String getPuuid() {
@@ -84,6 +109,10 @@ public class Summoner {
 
     public Long getSummonerLevel() {
         return summonerLevel;
+    }
+
+    public Long getLastUpdatedAt() {
+        return lastUpdatedAt;
     }
 
     @Override

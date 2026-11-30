@@ -1,53 +1,191 @@
 package com.vivascruz.nexotracker.summoner;
 
+import com.vivascruz.nexotracker.common.exception.ResourceNotFoundException;
 import com.vivascruz.nexotracker.riot.RiotApiClient;
 import com.vivascruz.nexotracker.riot.RiotServer;
 import com.vivascruz.nexotracker.riot.dto.RiotAccount;
+import com.vivascruz.nexotracker.riot.dto.RiotChampionMastery;
+import com.vivascruz.nexotracker.riot.dto.RiotLeagueEntry;
 import com.vivascruz.nexotracker.riot.dto.RiotSummoner;
-import com.vivascruz.nexotracker.summoner.dto.SummonerResponse;
+import com.vivascruz.nexotracker.summoner.dto.ChampionMasteryResponse;
+import com.vivascruz.nexotracker.summoner.dto.SummonerProfileResponse;
+import java.time.Clock;
+import java.util.List;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Summoner use cases.
  *
- * <p>A Riot ID is always resolved against account-v1 (Riot IDs can change); the summoner profile is
- * then served from the database when it is already stored, or fetched from summoner-v4 and saved.
+ * <p>Profiles are served from the database whenever possible to protect the Riot API rate limit:
  *
- * <p>No method-level transaction on purpose: it would hold a database connection while waiting for
- * the Riot API. Each repository call runs in its own short transaction.
+ * <ul>
+ *   <li>Lookup by Riot ID: database first; otherwise account-v1 + a full synchronization.
+ *   <li>Synchronization: summoner-v4, league-v4 and champion-mastery-v4, stored together.
+ *   <li>Refresh: a new synchronization, at most once per {@code app.summoner.refresh-cooldown}.
+ * </ul>
+ *
+ * <p>No method-level transaction on purpose: it would hold a database connection while waiting for the
+ * Riot API. Riot data is fetched first and then written in one short transaction.
  */
 @Service
 public class SummonerService {
 
-    private final SummonerRepository repository;
+    private final SummonerRepository summoners;
+    private final LeagueEntryRepository leagueEntries;
+    private final ChampionMasteryRepository masteries;
     private final RiotApiClient riotApiClient;
     private final SummonerMapper mapper;
+    private final SummonerProperties properties;
+    private final Clock clock;
+    private final TransactionTemplate transaction;
 
-    public SummonerService(SummonerRepository repository, RiotApiClient riotApiClient, SummonerMapper mapper) {
-        this.repository = repository;
+    public SummonerService(
+            SummonerRepository summoners,
+            LeagueEntryRepository leagueEntries,
+            ChampionMasteryRepository masteries,
+            RiotApiClient riotApiClient,
+            SummonerMapper mapper,
+            SummonerProperties properties,
+            Clock clock,
+            PlatformTransactionManager transactionManager) {
+        this.summoners = summoners;
+        this.leagueEntries = leagueEntries;
+        this.masteries = masteries;
         this.riotApiClient = riotApiClient;
         this.mapper = mapper;
+        this.properties = properties;
+        this.clock = clock;
+        this.transaction = new TransactionTemplate(transactionManager);
     }
 
-    public SummonerResponse getByRiotId(String gameName, String tagLine, String serverCode) {
+    /** Profile by Riot ID on a server. Stored profiles of another server are returned as they are. */
+    public SummonerProfileResponse getProfile(String gameName, String tagLine, String serverCode) {
         RiotServer server = RiotServer.fromCode(serverCode);
-        RiotAccount account = riotApiClient.findAccountByRiotId(gameName.trim(), tagLine.trim(), server);
+        String name = gameName.trim();
+        String tag = tagLine.trim();
 
-        Summoner summoner = repository
-                .findById(account.puuid())
-                .orElseGet(() -> repository.save(fetchSummoner(account, server)));
-        return mapper.toResponse(summoner);
+        Summoner summoner = summoners
+                .findFirstByServerAndNameIgnoreCaseAndTagIgnoreCase(server.name(), name, tag)
+                .orElseGet(() -> {
+                    RiotAccount account = riotApiClient.findAccountByRiotId(name, tag, server);
+                    return summoners
+                            .findById(account.puuid())
+                            .orElseGet(() -> synchronize(account, server, null));
+                });
+        if (summoner.getLastUpdatedAt() == null) {
+            // Stored before ranked data existed: complete it once.
+            summoner = resynchronize(summoner);
+        }
+        return toProfile(summoner);
     }
 
-    private Summoner fetchSummoner(RiotAccount account, RiotServer server) {
-        RiotSummoner riotSummoner = riotApiClient.findSummonerByPuuid(account.puuid(), server);
-        return new Summoner(
-                account.puuid(),
-                account.gameName(),
-                account.tagLine(),
-                server.name(),
-                riotSummoner.profileIconId(),
-                riotSummoner.revisionDate(),
-                riotSummoner.summonerLevel());
+    /** Synchronizes a stored profile with Riot, unless it was synchronized within the cooldown. */
+    public SummonerProfileResponse refresh(String puuid) {
+        Summoner summoner = getStored(puuid);
+        if (!isInCooldown(summoner)) {
+            summoner = resynchronize(summoner);
+        }
+        return toProfile(summoner);
+    }
+
+    /** Champion masteries of a stored profile, highest points first. */
+    public List<ChampionMasteryResponse> getMasteries(String puuid, int limit) {
+        getStored(puuid);
+        return masteries.findByPuuidOrderByChampionPointsDesc(puuid, PageRequest.of(0, limit)).stream()
+                .map(mapper::toMasteryResponse)
+                .toList();
+    }
+
+    /** Server of a stored profile: match-v5 calls need its regional routing. */
+    public RiotServer getServerOf(String puuid) {
+        return RiotServer.fromCode(getStored(puuid).getServer());
+    }
+
+    private Summoner getStored(String puuid) {
+        return summoners
+                .findById(puuid)
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Summoner %s is not tracked yet. Look it up by Riot ID first.".formatted(puuid)));
+    }
+
+    private boolean isInCooldown(Summoner summoner) {
+        Long lastUpdatedAt = summoner.getLastUpdatedAt();
+        return lastUpdatedAt != null
+                && clock.millis() - lastUpdatedAt
+                        < properties.refreshCooldown().toMillis();
+    }
+
+    private Summoner resynchronize(Summoner summoner) {
+        RiotServer server = RiotServer.fromCode(summoner.getServer());
+        RiotAccount account = riotApiClient.findAccountByPuuid(summoner.getPuuid(), server);
+        return synchronize(account, server, summoner);
+    }
+
+    private Summoner synchronize(RiotAccount account, RiotServer server, Summoner existing) {
+        String puuid = account.puuid();
+        RiotSummoner riotSummoner = riotApiClient.findSummonerByPuuid(puuid, server);
+        List<RiotLeagueEntry> riotEntries = riotApiClient.findLeagueEntries(puuid, server);
+        List<RiotChampionMastery> riotMasteries = riotApiClient.findChampionMasteries(puuid, server);
+        long now = clock.millis();
+
+        Summoner summoner;
+        if (existing == null) {
+            summoner = new Summoner(
+                    puuid,
+                    account.gameName(),
+                    account.tagLine(),
+                    server.name(),
+                    riotSummoner.profileIconId(),
+                    riotSummoner.revisionDate(),
+                    riotSummoner.summonerLevel(),
+                    now);
+        } else {
+            summoner = existing;
+            summoner.update(
+                    account.gameName(),
+                    account.tagLine(),
+                    server.name(),
+                    riotSummoner.profileIconId(),
+                    riotSummoner.revisionDate(),
+                    riotSummoner.summonerLevel(),
+                    now);
+        }
+
+        List<LeagueEntry> entries = riotEntries.stream()
+                .map(entry -> new LeagueEntry(
+                        puuid,
+                        entry.queueType(),
+                        entry.tier(),
+                        entry.rank(),
+                        entry.leaguePoints(),
+                        entry.wins(),
+                        entry.losses(),
+                        entry.hotStreak()))
+                .toList();
+        List<ChampionMastery> championMasteries = riotMasteries.stream()
+                .map(mastery -> new ChampionMastery(
+                        puuid,
+                        Math.toIntExact(mastery.championId()),
+                        mastery.championLevel(),
+                        mastery.championPoints(),
+                        mastery.lastPlayTime()))
+                .toList();
+
+        Summoner toSave = summoner;
+        return transaction.execute(status -> {
+            Summoner saved = summoners.save(toSave);
+            leagueEntries.deleteByPuuid(puuid);
+            leagueEntries.saveAll(entries);
+            masteries.deleteByPuuid(puuid);
+            masteries.saveAll(championMasteries);
+            return saved;
+        });
+    }
+
+    private SummonerProfileResponse toProfile(Summoner summoner) {
+        return mapper.toProfile(summoner, leagueEntries.findByPuuidOrderByQueueTypeDesc(summoner.getPuuid()));
     }
 }
