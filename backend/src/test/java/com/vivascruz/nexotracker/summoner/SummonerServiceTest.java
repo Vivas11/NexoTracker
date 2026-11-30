@@ -141,6 +141,43 @@ class SummonerServiceTest {
     }
 
     @Test
+    void trackedProfileByPuuidIsServedWithoutCallingRiot() {
+        when(summoners.findById("p-1")).thenReturn(Optional.of(stored(NOW.minus(Duration.ofDays(1)))));
+        when(leagueEntries.findByPuuidOrderByQueueTypeDesc("p-1")).thenReturn(List.of());
+
+        assertThat(service.getProfileByPuuid("p-1", null).name()).isEqualTo("Nexo");
+        verifyNoInteractions(riotApiClient);
+    }
+
+    @Test
+    void untrackedProfileByPuuidIsImportedFromItsServer() {
+        when(summoners.findById("p-1")).thenReturn(Optional.empty());
+        when(riotApiClient.findAccountByPuuid("p-1", RiotServer.LAN)).thenReturn(ACCOUNT);
+        stubRiotProfile();
+        when(summoners.save(any(Summoner.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        assertThat(service.getProfileByPuuid("p-1", "LAN").lastUpdatedAt()).isEqualTo(NOW.toEpochMilli());
+    }
+
+    @Test
+    void untrackedProfileByPuuidNeedsTheServer() {
+        when(summoners.findById("p-1")).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.getProfileByPuuid("p-1", " ")).isInstanceOf(BadRequestException.class);
+        verifyNoInteractions(riotApiClient);
+    }
+
+    @Test
+    void riotIdsAreResolvedOnlyForTrackedSummoners() {
+        when(summoners.findAllById(List.of("p-1", "p-2"))).thenReturn(List.of(stored(NOW)));
+
+        assertThat(service.findRiotIds(List.of("p-1", "p-2")))
+                .containsOnlyKeys("p-1")
+                .hasEntrySatisfying("p-1", riotId -> assertThat(riotId.tagLine()).isEqualTo("LAN1"));
+        assertThat(service.findRiotIds(List.of())).isEmpty();
+    }
+
+    @Test
     void untrackedPuuidIsNotFound() {
         when(summoners.findById("unknown")).thenReturn(Optional.empty());
 
@@ -160,7 +197,7 @@ class SummonerServiceTest {
         when(riotApiClient.findSummonerByPuuid("p-1", RiotServer.LAN))
                 .thenReturn(new RiotSummoner("p-1", 29, 1_700_000_000_000L, 150L));
         when(riotApiClient.findLeagueEntries("p-1", RiotServer.LAN))
-                .thenReturn(List.of(new RiotLeagueEntry("RANKED_SOLO_5x5", "GOLD", "II", 57, 30, 25, false)));
+                .thenReturn(List.of(new RiotLeagueEntry("p-1", "RANKED_SOLO_5x5", "GOLD", "II", 57, 30, 25, false)));
         when(riotApiClient.findChampionMasteries("p-1", RiotServer.LAN))
                 .thenReturn(List.of(new RiotChampionMastery(157L, 12, 150_000, 1_700_000_000_000L)));
         when(leagueEntries.findByPuuidOrderByQueueTypeDesc("p-1")).thenReturn(List.of());

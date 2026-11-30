@@ -89,6 +89,15 @@ class SummonerControllerTest {
     }
 
     @Test
+    void profileByPuuidPassesTheOptionalServer() throws Exception {
+        when(service.getProfileByPuuid("p-1", "LAN")).thenReturn(profile());
+
+        mockMvc.perform(get("/summoners/p-1").param("server", "LAN"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.name").value("Nexo"));
+    }
+
+    @Test
     void refreshReturnsTheProfile() throws Exception {
         when(service.refresh("p-1")).thenReturn(profile());
 

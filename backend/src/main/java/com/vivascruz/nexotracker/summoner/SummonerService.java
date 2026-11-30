@@ -1,5 +1,6 @@
 package com.vivascruz.nexotracker.summoner;
 
+import com.vivascruz.nexotracker.common.exception.BadRequestException;
 import com.vivascruz.nexotracker.common.exception.ResourceNotFoundException;
 import com.vivascruz.nexotracker.riot.RiotApiClient;
 import com.vivascruz.nexotracker.riot.RiotServer;
@@ -8,9 +9,14 @@ import com.vivascruz.nexotracker.riot.dto.RiotChampionMastery;
 import com.vivascruz.nexotracker.riot.dto.RiotLeagueEntry;
 import com.vivascruz.nexotracker.riot.dto.RiotSummoner;
 import com.vivascruz.nexotracker.summoner.dto.ChampionMasteryResponse;
+import com.vivascruz.nexotracker.summoner.dto.RiotIdResponse;
 import com.vivascruz.nexotracker.summoner.dto.SummonerProfileResponse;
 import java.time.Clock;
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -80,6 +86,34 @@ public class SummonerService {
             summoner = resynchronize(summoner);
         }
         return toProfile(summoner);
+    }
+
+    /**
+     * Profile by PUUID, e.g. a player listed in a ranking. Untracked players are imported, which needs
+     * their server; tracked ones are returned from the database.
+     */
+    public SummonerProfileResponse getProfileByPuuid(String puuid, String serverCode) {
+        Summoner summoner = summoners.findById(puuid).orElse(null);
+        if (summoner == null) {
+            if (serverCode == null || serverCode.isBlank()) {
+                throw new BadRequestException("The server is required for a summoner that is not tracked yet.");
+            }
+            RiotServer server = RiotServer.fromCode(serverCode);
+            summoner = synchronize(riotApiClient.findAccountByPuuid(puuid, server), server, null);
+        } else if (summoner.getLastUpdatedAt() == null) {
+            summoner = resynchronize(summoner);
+        }
+        return toProfile(summoner);
+    }
+
+    /** Riot IDs of the given PUUIDs that are tracked; untracked ones are absent from the map. */
+    public Map<String, RiotIdResponse> findRiotIds(Collection<String> puuids) {
+        if (puuids.isEmpty()) {
+            return Map.of();
+        }
+        return summoners.findAllById(puuids).stream()
+                .map(summoner -> new RiotIdResponse(summoner.getPuuid(), summoner.getName(), summoner.getTag()))
+                .collect(Collectors.toMap(RiotIdResponse::puuid, Function.identity()));
     }
 
     /** Synchronizes a stored profile with Riot, unless it was synchronized within the cooldown. */

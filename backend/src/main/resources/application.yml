@@ -33,6 +33,11 @@ spring:
     # Databases created before Flyway (ddl-auto=update) already contain V1: adopt them as version 1.
     baseline-on-migrate: true
     baseline-version: 1
+  cache:
+    # Rankings change slowly and every visitor asks for the same pages: keep them for a few minutes.
+    cache-names: riot-apex-leagues,riot-league-entries
+    caffeine:
+      spec: maximumSize=500,expireAfterWrite=${RANKINGS_CACHE_TTL:10m}
   jackson:
     default-property-inclusion: non_null
   web:

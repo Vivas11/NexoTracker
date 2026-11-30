@@ -55,6 +55,21 @@ public class SummonerController {
     }
 
     @Operation(
+            summary = "Get a profile by PUUID",
+            description = "Used to open players listed in rankings. The server is required only for players "
+                    + "that are not tracked yet.")
+    @ApiResponse(responseCode = "200", description = "Profile found or imported")
+    @ApiResponse(responseCode = "400", description = "Missing server for an untracked player")
+    @ApiResponse(responseCode = "404", description = "Account or summoner not found")
+    @GetMapping("/{puuid}")
+    public SummonerProfileResponse getProfileByPuuid(
+            @PathVariable @Pattern(regexp = PUUID_PATTERN) String puuid,
+            @Parameter(description = "Server code, e.g. LAN") @RequestParam(required = false) @Size(max = 8)
+                    String server) {
+        return service.getProfileByPuuid(puuid, server);
+    }
+
+    @Operation(
             summary = "Refresh a profile from the Riot API",
             description = "Returns the stored profile unchanged when it was refreshed within the cooldown.")
     @ApiResponse(responseCode = "200", description = "Profile refreshed (or still within the cooldown)")

@@ -1,17 +1,23 @@
 package com.vivascruz.nexotracker.riot;
 
+import com.vivascruz.nexotracker.common.config.CacheConfig;
 import com.vivascruz.nexotracker.common.exception.BadRequestException;
 import com.vivascruz.nexotracker.common.exception.ExternalServiceException;
 import com.vivascruz.nexotracker.common.exception.ResourceNotFoundException;
 import com.vivascruz.nexotracker.riot.dto.RiotAccount;
+import com.vivascruz.nexotracker.riot.dto.RiotActiveGame;
 import com.vivascruz.nexotracker.riot.dto.RiotChampionMastery;
 import com.vivascruz.nexotracker.riot.dto.RiotLeagueEntry;
+import com.vivascruz.nexotracker.riot.dto.RiotLeagueList;
 import com.vivascruz.nexotracker.riot.dto.RiotMatch;
 import com.vivascruz.nexotracker.riot.dto.RiotSummoner;
 import java.net.URI;
 import java.util.List;
+import java.util.Locale;
+import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
@@ -113,6 +119,46 @@ public class RiotApiClient {
                 uri,
                 ParameterizedTypeReference.forType(RiotMatch.class),
                 "Match %s was not found".formatted(matchId));
+    }
+
+    /**
+     * league-v4: whole apex league (CHALLENGER, GRANDMASTER or MASTER) of a queue, unsorted. Cached for a
+     * few minutes ({@code spring.cache.caffeine.spec}): it changes slowly and many visitors request it.
+     */
+    @Cacheable(CacheConfig.APEX_LEAGUES)
+    public RiotLeagueList findApexLeague(String tier, String queue, RiotServer server) {
+        URI uri = uri(server.platformHost() + "/lol/league/v4/" + tier.toLowerCase(Locale.ROOT)
+                        + "leagues/by-queue/{queue}")
+                .buildAndExpand(queue)
+                .toUri();
+        return get(
+                uri,
+                ParameterizedTypeReference.forType(RiotLeagueList.class),
+                "League %s %s was not found".formatted(tier, queue));
+    }
+
+    /** league-v4: one page (1-based) of a tier and division below MASTER. Cached like apex leagues. */
+    @Cacheable(CacheConfig.LEAGUE_ENTRIES)
+    public List<RiotLeagueEntry> findLeagueEntriesPage(
+            String queue, String tier, String division, int page, RiotServer server) {
+        URI uri = uri(server.platformHost() + "/lol/league/v4/entries/{queue}/{tier}/{division}")
+                .queryParam("page", page)
+                .buildAndExpand(queue, tier, division)
+                .toUri();
+        return get(uri, LEAGUE_ENTRIES, "League %s %s %s was not found".formatted(queue, tier, division));
+    }
+
+    /** spectator-v5: the game the player is in right now; empty when not in a game. Uses platform routing. */
+    public Optional<RiotActiveGame> findActiveGame(String puuid, RiotServer server) {
+        URI uri = uri(server.platformHost() + "/lol/spectator/v5/active-games/by-summoner/{puuid}")
+                .buildAndExpand(puuid)
+                .toUri();
+        try {
+            return Optional.of(
+                    get(uri, ParameterizedTypeReference.forType(RiotActiveGame.class), "Not in a game"));
+        } catch (ResourceNotFoundException notInGame) {
+            return Optional.empty();
+        }
     }
 
     /** Template encoded at build time; URI variables (Riot IDs with spaces or accents) encoded separately. */

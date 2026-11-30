@@ -10,8 +10,10 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 import com.vivascruz.nexotracker.common.exception.ExternalServiceException;
 import com.vivascruz.nexotracker.common.exception.ResourceNotFoundException;
 import com.vivascruz.nexotracker.riot.dto.RiotAccount;
+import com.vivascruz.nexotracker.riot.dto.RiotActiveGame;
 import com.vivascruz.nexotracker.riot.dto.RiotChampionMastery;
 import com.vivascruz.nexotracker.riot.dto.RiotLeagueEntry;
+import com.vivascruz.nexotracker.riot.dto.RiotLeagueList;
 import com.vivascruz.nexotracker.riot.dto.RiotMatch;
 import com.vivascruz.nexotracker.riot.dto.RiotSummoner;
 import org.junit.jupiter.api.BeforeEach;
@@ -82,7 +84,7 @@ class RiotApiClientTest {
         riot.expect(requestTo("https://la1.api.riotgames.com/lol/league/v4/entries/by-puuid/p-1"))
                 .andRespond(withSuccess(
                         """
-                        [{"leagueId":"x","queueType":"RANKED_SOLO_5x5","tier":"GOLD","rank":"II","leaguePoints":57,
+                        [{"leagueId":"x","puuid":"p-1","queueType":"RANKED_SOLO_5x5","tier":"GOLD","rank":"II","leaguePoints":57,
                           "wins":30,"losses":25,"hotStreak":true,"veteran":false}]
                         """,
                         MediaType.APPLICATION_JSON));
@@ -94,7 +96,7 @@ class RiotApiClientTest {
                         MediaType.APPLICATION_JSON));
 
         assertThat(client.findLeagueEntries("p-1", RiotServer.LAN))
-                .containsExactly(new RiotLeagueEntry("RANKED_SOLO_5x5", "GOLD", "II", 57, 30, 25, true));
+                .containsExactly(new RiotLeagueEntry("p-1", "RANKED_SOLO_5x5", "GOLD", "II", 57, 30, 25, true));
         assertThat(client.findChampionMasteries("p-1", RiotServer.LAN))
                 .containsExactly(new RiotChampionMastery(157L, 12, 150000, 1_700_000_000_000L));
     }
@@ -132,6 +134,43 @@ class RiotApiClientTest {
         assertThat(match.info().participants().getFirst().perks().styles().getFirst().selections().getFirst().perk())
                 .isEqualTo(8005);
         assertThat(match.info().teams().getFirst().objectives().baron().kills()).isEqualTo(1);
+    }
+
+    @Test
+    void fetchesApexLeaguesAndDivisionPages() {
+        riot.expect(requestTo("https://kr.api.riotgames.com/lol/league/v4/challengerleagues/by-queue/RANKED_SOLO_5x5"))
+                .andRespond(withSuccess(
+                        """
+                        {"tier":"CHALLENGER","queue":"RANKED_SOLO_5x5","entries":[
+                          {"puuid":"p-1","leaguePoints":1500,"rank":"I","wins":300,"losses":200,"hotStreak":true}]}
+                        """,
+                        MediaType.APPLICATION_JSON));
+        riot.expect(requestTo("https://kr.api.riotgames.com/lol/league/v4/entries/RANKED_FLEX_SR/GOLD/III?page=2"))
+                .andRespond(withSuccess("[]", MediaType.APPLICATION_JSON));
+
+        RiotLeagueList league = client.findApexLeague("CHALLENGER", "RANKED_SOLO_5x5", RiotServer.KR);
+        assertThat(league.entries())
+                .containsExactly(new RiotLeagueList.Item("p-1", 1500, "I", 300, 200, true));
+        assertThat(client.findLeagueEntriesPage("RANKED_FLEX_SR", "GOLD", "III", 2, RiotServer.KR)).isEmpty();
+        riot.verify();
+    }
+
+    @Test
+    void activeGameIsEmptyWhenThePlayerIsNotInAGame() {
+        riot.expect(requestTo("https://la1.api.riotgames.com/lol/spectator/v5/active-games/by-summoner/p-1"))
+                .andRespond(withStatus(HttpStatus.NOT_FOUND));
+        riot.expect(requestTo("https://la1.api.riotgames.com/lol/spectator/v5/active-games/by-summoner/p-1"))
+                .andRespond(withSuccess(
+                        """
+                        {"gameId":123,"gameQueueConfigId":420,"platformId":"LA1",
+                         "participants":[{"puuid":"p-1","riotId":"Nexo#LAN1","teamId":100,"championId":103}]}
+                        """,
+                        MediaType.APPLICATION_JSON));
+
+        assertThat(client.findActiveGame("p-1", RiotServer.LAN)).isEmpty();
+        assertThat(client.findActiveGame("p-1", RiotServer.LAN))
+                .map(RiotActiveGame::gameId)
+                .contains(123L);
     }
 
     @Test
