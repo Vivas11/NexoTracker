@@ -1,141 +1,89 @@
 package com.vivascruz.nexotracker.riot;
 
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
-import java.util.HashMap;
-import java.util.Map;
+import com.vivascruz.nexotracker.common.exception.BadRequestException;
+import com.vivascruz.nexotracker.common.exception.ExternalServiceException;
+import com.vivascruz.nexotracker.common.exception.ResourceNotFoundException;
+import com.vivascruz.nexotracker.riot.dto.RiotAccount;
+import com.vivascruz.nexotracker.riot.dto.RiotSummoner;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
+import org.springframework.stereotype.Component;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
 
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.stereotype.Service;
-
-import com.vivascruz.nexotracker.summoner.dto.SummonerDto;
-
-import tools.jackson.databind.ObjectMapper;
-
-@Service
+/**
+ * Thin client for the Riot Games API endpoints used by NexoTracker.
+ *
+ * <p>Riot errors are translated into the application's exceptions, so callers never see HTTP details:
+ * 404 becomes {@link ResourceNotFoundException}, 429 a {@code 503} and any other failure a {@code 502}.
+ */
+@Component
 public class RiotApiClient {
 
-	@Autowired
-	private ObjectMapper objectMapper;
-	
-	private final String token = "RGAPI-cc2d50a0-05a3-499d-a077-8518f5bb4627";
+    private static final Logger log = LoggerFactory.getLogger(RiotApiClient.class);
 
-	private final Map<String, RiotRegion> regions = new HashMap<>();
+    private final RestClient restClient;
 
-	private final Map<String, String> regionalRoutes = new HashMap<>();
+    public RiotApiClient(RestClient riotRestClient) {
+        this.restClient = riotRestClient;
+    }
 
-	private final Map<String, String> platformRoutes = new HashMap<>();
+    /** account-v1: resolves a Riot ID ({@code gameName#tagLine}). Uses regional routing. */
+    public RiotAccount findAccountByRiotId(String gameName, String tagLine, RiotServer server) {
+        return get(
+                server.accountHost() + "/riot/account/v1/accounts/by-riot-id/{gameName}/{tagLine}",
+                RiotAccount.class,
+                "Riot account %s#%s was not found".formatted(gameName, tagLine),
+                gameName,
+                tagLine);
+    }
 
-	private final HttpClient client = HttpClient.newHttpClient();
+    /** summoner-v4: summoner data of an account on a server. Uses platform routing. */
+    public RiotSummoner findSummonerByPuuid(String puuid, RiotServer server) {
+        return get(
+                server.platformHost() + "/lol/summoner/v4/summoners/by-puuid/{puuid}",
+                RiotSummoner.class,
+                "Summoner was not found on server %s".formatted(server),
+                puuid);
+    }
 
-	public RiotApiClient() {
+    private <T> T get(String uriTemplate, Class<T> type, String notFoundMessage, Object... uriVariables) {
+        T body;
+        try {
+            body = restClient
+                    .get()
+                    .uri(uriTemplate, uriVariables)
+                    .retrieve()
+                    .onStatus(HttpStatusCode::isError, (request, response) -> {
+                        throw translateError(response.getStatusCode(), notFoundMessage);
+                    })
+                    .body(type);
+        } catch (RestClientException ex) {
+            log.warn("Riot API call failed: {}", ex.getMessage());
+            throw new ExternalServiceException(HttpStatus.BAD_GATEWAY, "The Riot API could not be reached.", ex);
+        }
+        if (body == null) {
+            throw new ExternalServiceException(HttpStatus.BAD_GATEWAY, "The Riot API returned an empty response.");
+        }
+        return body;
+    }
 
-		// Routing regional
-		regionalRoutes.put("AMERICAS", "https://americas.api.riotgames.com");
-
-		regionalRoutes.put("EUROPE", "https://europe.api.riotgames.com");
-
-		regionalRoutes.put("ASIA", "https://asia.api.riotgames.com");
-
-		// Plataforma -> host de la API (la URL mantiene el número, la clave no)
-		platformRoutes.put("BR", "https://br1.api.riotgames.com");
-		platformRoutes.put("EUN", "https://eun1.api.riotgames.com");
-		platformRoutes.put("EUW", "https://euw1.api.riotgames.com");
-		platformRoutes.put("JP", "https://jp1.api.riotgames.com");
-		platformRoutes.put("KR", "https://kr.api.riotgames.com");
-		platformRoutes.put("LAN", "https://la1.api.riotgames.com");
-		platformRoutes.put("LAS", "https://la2.api.riotgames.com");
-		platformRoutes.put("ME", "https://me1.api.riotgames.com");
-		platformRoutes.put("NA", "https://na1.api.riotgames.com");
-		platformRoutes.put("OC", "https://oc1.api.riotgames.com");
-		platformRoutes.put("RU", "https://ru.api.riotgames.com");
-		platformRoutes.put("SG", "https://sg2.api.riotgames.com");
-		platformRoutes.put("TR", "https://tr1.api.riotgames.com");
-		platformRoutes.put("TW", "https://tw2.api.riotgames.com");
-		platformRoutes.put("VN", "https://vn2.api.riotgames.com");
-
-		// Relación servidor -> región + plataforma
-		regions.put("BR", new RiotRegion("AMERICAS", "BR"));
-		regions.put("EUN", new RiotRegion("EUROPE", "EUN"));
-		regions.put("EUW", new RiotRegion("EUROPE", "EUW"));
-		regions.put("JP", new RiotRegion("ASIA", "JP"));
-		regions.put("KR", new RiotRegion("ASIA", "KR"));
-		regions.put("LAN", new RiotRegion("AMERICAS", "LAN"));
-		regions.put("LAS", new RiotRegion("AMERICAS", "LAS"));
-		regions.put("ME", new RiotRegion("EUROPE", "ME"));
-		regions.put("NA", new RiotRegion("AMERICAS", "NA"));
-		regions.put("OC", new RiotRegion("SEA", "OC"));
-		regions.put("RU", new RiotRegion("EUROPE", "RU"));
-		regions.put("SG", new RiotRegion("SEA", "SG"));
-		regions.put("TR", new RiotRegion("EUROPE", "TR"));
-		regions.put("TW", new RiotRegion("SEA", "TW"));
-		regions.put("VN", new RiotRegion("SEA", "VN"));
-	}
-
-	/*
-	 * Busca la cuenta por Riot ID Usa routing regional
-	 */
-	public RiotAccountDto summonerByTag(String name, String tag, String server) {
-		
-		RiotRegion region = getRegion(server);
-
-		String url = regionalRoutes.get(region.getRegion()) + "/riot/account/v1/accounts/by-riot-id/" + name.replace(" ", "%20") + "/"
-				+ tag;
-
-		HttpRequest request = HttpRequest.newBuilder().uri(URI.create(url)).header("X-Riot-Token", token).GET().build();
-
-		try {
-
-			HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
-
-			ObjectMapper mapper = new ObjectMapper();
-
-			return mapper.readValue(response.body(), RiotAccountDto.class);
-
-		} catch (Exception e) {
-
-			throw new RuntimeException("Error obteniendo Riot Account", e);
-		}
-	}
-
-	/*
-	 * Busca información del invocador Usa servidor de plataforma
-	 */
-	public RiotSummonerDto summonerByPuuid(String puuid, String server) {
-
-		RiotRegion region = getRegion(server);
-
-		String url = platformRoutes.get(region.getPlatform()) + "/lol/summoner/v4/summoners/by-puuid/" + puuid;
-
-		HttpRequest request = HttpRequest.newBuilder().uri(URI.create(url)).header("X-Riot-Token", token).GET().build();
-
-		try {
-			HttpResponse<String> response =  client.send(request, HttpResponse.BodyHandlers.ofString());
-			
-			RiotSummonerDto dto = objectMapper.readValue(response.body(), RiotSummonerDto.class);
-			
-			return dto;
-			
-			
-
-		} catch (Exception e) {
-
-			throw new RuntimeException("Error obteniendo Summoner", e);
-		}
-
-	}
-
-	public RiotRegion getRegion(String server) {
-
-		RiotRegion region = regions.get(server);
-
-		if (region == null) {
-			throw new RuntimeException("Servidor Riot no soportado: " + server);
-		}
-
-		return region;
-	}
-
+    private static RuntimeException translateError(HttpStatusCode status, String notFoundMessage) {
+        return switch (status.value()) {
+            case 400 -> new BadRequestException("The Riot API rejected the request parameters.");
+            case 404 -> new ResourceNotFoundException(notFoundMessage);
+            case 429 -> new ExternalServiceException(
+                    HttpStatus.SERVICE_UNAVAILABLE, "Riot API rate limit reached. Try again later.");
+            case 401, 403 -> {
+                log.error("Riot API rejected the API key (HTTP {}). Check RIOT_API_KEY.", status.value());
+                yield new ExternalServiceException(HttpStatus.BAD_GATEWAY, "The Riot API rejected the request.");
+            }
+            default -> {
+                log.warn("Riot API answered HTTP {}", status.value());
+                yield new ExternalServiceException(HttpStatus.BAD_GATEWAY, "The Riot API request failed.");
+            }
+        };
+    }
 }
