@@ -27,7 +27,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 /** Web layer slice: routing, validation, JSON contract and error responses (service mocked). */
-@WebMvcTest({SummonerController.class, LegacySummonerController.class})
+@WebMvcTest(SummonerController.class)
 @Import(SecurityConfig.class)
 @ActiveProfiles("test")
 class SummonerControllerTest {
@@ -42,7 +42,7 @@ class SummonerControllerTest {
     void returnsTheProfileWithRankedStanding() throws Exception {
         when(service.getProfile("Hide on bush", "LAN1", "LAN")).thenReturn(profile());
 
-        mockMvc.perform(get("/summoners/LAN/Hide on bush/LAN1"))
+        mockMvc.perform(get("/api/summoners/LAN/Hide on bush/LAN1"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.puuid").value("p-1"))
                 .andExpect(jsonPath("$.lastUpdatedAt").value(1_764_504_000_000L))
@@ -51,15 +51,11 @@ class SummonerControllerTest {
     }
 
     @Test
-    void legacyEndpointKeepsTheFieldsUsedByTheFrontend() throws Exception {
+    void profileKeepsTheFieldsUsedByTheFrontend() throws Exception {
         when(service.getProfile("Nexo", "LAN1", "LAN")).thenReturn(profile());
 
-        mockMvc.perform(get("/summoner/getSummonerByTag")
-                        .param("name", "Nexo")
-                        .param("tag", "LAN1")
-                        .param("server", "LAN"))
+        mockMvc.perform(get("/api/summoners/LAN/Nexo/LAN1"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.puuid").value("p-1"))
                 .andExpect(jsonPath("$.name").value("Nexo"))
                 .andExpect(jsonPath("$.tag").value("LAN1"))
                 .andExpect(jsonPath("$.server").value("LAN"))
@@ -69,20 +65,17 @@ class SummonerControllerTest {
     }
 
     @Test
-    void blankLegacyParameterIsRejectedBeforeReachingTheService() throws Exception {
-        mockMvc.perform(get("/summoner/getSummonerByTag")
-                        .param("name", " ")
-                        .param("tag", "LAN1")
-                        .param("server", "LAN"))
+    void blankGameNameIsRejectedBeforeReachingTheService() throws Exception {
+        mockMvc.perform(get("/api/summoners/LAN/ /LAN1"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.type").value("urn:problem-type:validation"))
-                .andExpect(jsonPath("$.errors[0].field").value("name"));
+                .andExpect(jsonPath("$.errors[0].field").value("gameName"));
         verifyNoInteractions(service);
     }
 
     @Test
-    void missingLegacyParameterIsRejected() throws Exception {
-        mockMvc.perform(get("/summoner/getSummonerByTag").param("name", "Nexo").param("tag", "LAN1"))
+    void malformedParameterIsAProblemDetail() throws Exception {
+        mockMvc.perform(get("/api/summoners/p-1/masteries").param("limit", "many"))
                 .andExpect(status().isBadRequest())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON));
         verifyNoInteractions(service);
@@ -92,7 +85,7 @@ class SummonerControllerTest {
     void profileByPuuidPassesTheOptionalServer() throws Exception {
         when(service.getProfileByPuuid("p-1", "LAN")).thenReturn(profile());
 
-        mockMvc.perform(get("/summoners/p-1").param("server", "LAN"))
+        mockMvc.perform(get("/api/summoners/p-1").param("server", "LAN"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.name").value("Nexo"));
     }
@@ -101,7 +94,7 @@ class SummonerControllerTest {
     void refreshReturnsTheProfile() throws Exception {
         when(service.refresh("p-1")).thenReturn(profile());
 
-        mockMvc.perform(post("/summoners/p-1/refresh"))
+        mockMvc.perform(post("/api/summoners/p-1/refresh"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.puuid").value("p-1"));
         verify(service).refresh("p-1");
@@ -112,7 +105,7 @@ class SummonerControllerTest {
         when(service.getMasteries("p-1", 3))
                 .thenReturn(List.of(new ChampionMasteryResponse(157, 12, 150_000, 1_700_000_000_000L)));
 
-        mockMvc.perform(get("/summoners/p-1/masteries").param("limit", "3"))
+        mockMvc.perform(get("/api/summoners/p-1/masteries").param("limit", "3"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].championId").value(157))
                 .andExpect(jsonPath("$[0].championPoints").value(150_000));
@@ -120,7 +113,7 @@ class SummonerControllerTest {
 
     @Test
     void masteryLimitIsValidated() throws Exception {
-        mockMvc.perform(get("/summoners/p-1/masteries").param("limit", "0"))
+        mockMvc.perform(get("/api/summoners/p-1/masteries").param("limit", "0"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.errors[0].field").value("limit"));
         verifyNoInteractions(service);
@@ -128,7 +121,7 @@ class SummonerControllerTest {
 
     @Test
     void invalidPuuidIsRejected() throws Exception {
-        mockMvc.perform(post("/summoners/not a puuid!/refresh")).andExpect(status().isBadRequest());
+        mockMvc.perform(post("/api/summoners/not a puuid!/refresh")).andExpect(status().isBadRequest());
         verifyNoInteractions(service);
     }
 
@@ -137,7 +130,7 @@ class SummonerControllerTest {
         when(service.getProfile("Nobody", "0000", "LAN"))
                 .thenThrow(new ResourceNotFoundException("Riot account Nobody#0000 was not found"));
 
-        mockMvc.perform(get("/summoners/LAN/Nobody/0000"))
+        mockMvc.perform(get("/api/summoners/LAN/Nobody/0000"))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.type").value("urn:problem-type:not-found"))
                 .andExpect(jsonPath("$.detail").value("Riot account Nobody#0000 was not found"));
@@ -148,7 +141,7 @@ class SummonerControllerTest {
         when(service.getProfile("Nexo", "LAN1", "LAN"))
                 .thenThrow(new ExternalServiceException(HttpStatus.BAD_GATEWAY, "The Riot API request failed."));
 
-        mockMvc.perform(get("/summoners/LAN/Nexo/LAN1"))
+        mockMvc.perform(get("/api/summoners/LAN/Nexo/LAN1"))
                 .andExpect(status().isBadGateway())
                 .andExpect(jsonPath("$.type").value("urn:problem-type:external-service"));
     }
