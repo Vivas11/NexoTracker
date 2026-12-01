@@ -10,6 +10,18 @@ export interface SummonerProfile {
   /** Last synchronization with Riot (epoch ms). */
   lastUpdatedAt: number;
   ranked: LeagueEntry[];
+  /** Highest standing NexoTracker has recorded per queue since the profile was first tracked. */
+  peaks: LeaguePeak[];
+}
+
+export interface LeaguePeak {
+  /** RANKED_SOLO_5x5 or RANKED_FLEX_SR. */
+  queueType: string;
+  tier: string;
+  division: string;
+  leaguePoints: number;
+  /** When it was recorded (epoch ms). */
+  reachedAt: number;
 }
 
 export interface LeagueEntry {
