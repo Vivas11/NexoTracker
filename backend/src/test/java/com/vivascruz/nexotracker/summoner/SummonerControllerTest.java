@@ -14,6 +14,7 @@ import com.vivascruz.nexotracker.common.exception.ResourceNotFoundException;
 import com.vivascruz.nexotracker.security.SecurityConfig;
 import com.vivascruz.nexotracker.summoner.dto.ChampionMasteryResponse;
 import com.vivascruz.nexotracker.summoner.dto.LeagueEntryResponse;
+import com.vivascruz.nexotracker.summoner.dto.LeaguePeakResponse;
 import com.vivascruz.nexotracker.summoner.dto.SummonerProfileResponse;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -156,6 +157,7 @@ class SummonerControllerTest {
                 1_700_000_000_000L,
                 150L,
                 1_764_504_000_000L,
-                List.of(new LeagueEntryResponse("RANKED_SOLO_5x5", "GOLD", "II", 57, 30, 25, false)));
+                List.of(new LeagueEntryResponse("RANKED_SOLO_5x5", "GOLD", "II", 57, 30, 25, false)),
+                List.of(new LeaguePeakResponse("RANKED_SOLO_5x5", "PLATINUM", "IV", 12, 1_764_000_000_000L)));
     }
 }
