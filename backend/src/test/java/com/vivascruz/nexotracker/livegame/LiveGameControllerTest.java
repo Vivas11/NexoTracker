@@ -36,7 +36,7 @@ class LiveGameControllerTest {
                 .thenReturn(Optional.of(new LiveGameResponse(
                         123L, "LA1", 420, "CLASSIC", 11, 1_764_500_000_000L, 600L, List.of(), List.of())));
 
-        mockMvc.perform(get("/summoners/p-1/live-game"))
+        mockMvc.perform(get("/api/summoners/p-1/live-game"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.gameId").value(123))
                 .andExpect(jsonPath("$.queueId").value(420));
@@ -46,7 +46,7 @@ class LiveGameControllerTest {
     void noContentWhenNotInAGame() throws Exception {
         when(service.getLiveGame("p-1")).thenReturn(Optional.empty());
 
-        mockMvc.perform(get("/summoners/p-1/live-game"))
+        mockMvc.perform(get("/api/summoners/p-1/live-game"))
                 .andExpect(status().isNoContent())
                 .andExpect(content().string(""));
     }
@@ -55,6 +55,6 @@ class LiveGameControllerTest {
     void untrackedProfileIsNotFound() throws Exception {
         when(service.getLiveGame("p-9")).thenThrow(new ResourceNotFoundException("Summoner p-9 is not tracked yet."));
 
-        mockMvc.perform(get("/summoners/p-9/live-game")).andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/summoners/p-9/live-game")).andExpect(status().isNotFound());
     }
 }

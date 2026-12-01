@@ -33,14 +33,14 @@ class ServerStatusControllerTest {
         when(service.getStatus("LAN", "en_US"))
                 .thenReturn(new ServerStatusResponse("LAN", "Latin America North", true, List.of(), List.of()));
 
-        mockMvc.perform(get("/servers/LAN/status"))
+        mockMvc.perform(get("/api/servers/LAN/status"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.healthy").value(true));
     }
 
     @Test
     void invalidLocaleIsRejected() throws Exception {
-        mockMvc.perform(get("/servers/LAN/status").param("locale", "spanish"))
+        mockMvc.perform(get("/api/servers/LAN/status").param("locale", "spanish"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.errors[0].field").value("locale"));
         verifyNoInteractions(service);

@@ -39,7 +39,7 @@ class ChampionControllerTest {
     void returnsTheRotation() throws Exception {
         when(service.getRotation("LAN")).thenReturn(new ChampionRotationResponse("LAN", List.of(1, 2), List.of(3), 10));
 
-        mockMvc.perform(get("/champions/rotation/LAN"))
+        mockMvc.perform(get("/api/champions/rotation/LAN"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.freeChampionIds.length()").value(2));
     }
@@ -50,7 +50,7 @@ class ChampionControllerTest {
                 .thenReturn(new ChampionStatsResponse(
                         420, 40, 10.0, AHRI, List.of(new PositionStatsResponse("MIDDLE", 3, 2, 66.7, 75.0))));
 
-        mockMvc.perform(get("/champions/Ahri/stats").param("queue", "420"))
+        mockMvc.perform(get("/api/champions/Ahri/stats").param("queue", "420"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.pickRate").value(10.0))
                 .andExpect(jsonPath("$.overall.kda").value(8.38))
@@ -59,7 +59,7 @@ class ChampionControllerTest {
 
     @Test
     void invalidChampionNameIsRejected() throws Exception {
-        mockMvc.perform(get("/champions/not a champ!/stats")).andExpect(status().isBadRequest());
+        mockMvc.perform(get("/api/champions/not a champ!/stats")).andExpect(status().isBadRequest());
         verifyNoInteractions(service);
     }
 
@@ -67,14 +67,14 @@ class ChampionControllerTest {
     void championWithoutGamesIsNotFound() throws Exception {
         when(service.getChampionStats("Zeri", null)).thenThrow(new ResourceNotFoundException("No matches"));
 
-        mockMvc.perform(get("/champions/Zeri/stats")).andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/champions/Zeri/stats")).andExpect(status().isNotFound());
     }
 
     @Test
     void returnsTheChampionsOfAPlayer() throws Exception {
         when(service.getPlayerChampionStats("p-1", null)).thenReturn(List.of(AHRI));
 
-        mockMvc.perform(get("/summoners/p-1/champion-stats"))
+        mockMvc.perform(get("/api/summoners/p-1/champion-stats"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].championName").value("Ahri"))
                 .andExpect(jsonPath("$[0].winRate").value(75.0));

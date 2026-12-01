@@ -43,7 +43,7 @@ class RankingControllerTest {
                         List.of(new RankingEntryResponse(
                                 1, "p-1", "Top", "LAN", "CHALLENGER", "I", 1500, 300, 200, true))));
 
-        mockMvc.perform(get("/rankings/LAN/solo"))
+        mockMvc.perform(get("/api/rankings/LAN/solo"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalEntries").value(1))
                 .andExpect(jsonPath("$.entries[0].position").value(1))
@@ -52,7 +52,7 @@ class RankingControllerTest {
 
     @Test
     void pageIsValidated() throws Exception {
-        mockMvc.perform(get("/rankings/LAN/solo").param("page", "0"))
+        mockMvc.perform(get("/api/rankings/LAN/solo").param("page", "0"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.errors[0].field").value("page"));
         verifyNoInteractions(service);
@@ -63,7 +63,7 @@ class RankingControllerTest {
         when(service.getRanking("LAN", "solo", "WOOD", "I", 1))
                 .thenThrow(new BadRequestException("Unsupported tier 'WOOD'."));
 
-        mockMvc.perform(get("/rankings/LAN/solo").param("tier", "WOOD"))
+        mockMvc.perform(get("/api/rankings/LAN/solo").param("tier", "WOOD"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.type").value("urn:problem-type:bad-request"));
     }
