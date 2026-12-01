@@ -15,7 +15,7 @@ export interface RankingEntry {
   /** Ladder position; only for apex tiers. */
   position: number | null;
   puuid: string;
-  /** Riot ID when the player is tracked by NexoTracker, otherwise `null`. */
+  /** Riot ID; `null` when the backend could not resolve it (open the profile by PUUID). */
   gameName: string | null;
   tagLine: string | null;
   tier: string;

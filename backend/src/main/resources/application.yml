@@ -95,6 +95,12 @@ app:
     rankings-ttl: ${RANKINGS_CACHE_TTL:10m}
     champion-rotation-ttl: ${CHAMPION_ROTATION_CACHE_TTL:1h}
     platform-status-ttl: ${PLATFORM_STATUS_CACHE_TTL:2m}
+    riot-ids-ttl: ${RIOT_IDS_CACHE_TTL:24h}
+  ranking:
+    # Riot ladders only carry PUUIDs: each unnamed player costs one account-v1 call (cached above).
+    # Upper bound of new lookups per ranking request, and how many run at the same time.
+    name-lookups: ${RANKING_NAME_LOOKUPS:50}
+    name-lookup-concurrency: ${RANKING_NAME_LOOKUP_CONCURRENCY:4}
   summoner:
     # Minimum time between two refreshes of the same profile (each refresh costs four Riot calls).
     refresh-cooldown: ${SUMMONER_REFRESH_COOLDOWN:2m}

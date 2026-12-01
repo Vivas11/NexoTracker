@@ -45,6 +45,9 @@ class SummonerServiceTest {
     private LeagueEntryRepository leagueEntries;
 
     @Mock
+    private LeaguePeakRepository leaguePeaks;
+
+    @Mock
     private ChampionMasteryRepository masteries;
 
     @Mock
@@ -57,6 +60,7 @@ class SummonerServiceTest {
         service = new SummonerService(
                 summoners,
                 leagueEntries,
+                leaguePeaks,
                 masteries,
                 riotApiClient,
                 new SummonerMapperImpl(),
@@ -104,6 +108,15 @@ class SummonerServiceTest {
         assertThat(savedEntries.getValue()).singleElement().satisfies(entry -> {
             assertThat(entry.getQueueType()).isEqualTo("RANKED_SOLO_5x5");
             assertThat(entry.getDivision()).isEqualTo("II");
+        });
+
+        ArgumentCaptor<List<LeaguePeak>> savedPeaks = listCaptor();
+        verify(leaguePeaks).saveAll(savedPeaks.capture());
+        assertThat(savedPeaks.getValue()).singleElement().satisfies(peak -> {
+            assertThat(peak.getTier()).isEqualTo("GOLD");
+            assertThat(peak.getDivision()).isEqualTo("II");
+            assertThat(peak.getLeaguePoints()).isEqualTo(57);
+            assertThat(peak.getReachedAt()).isEqualTo(NOW.toEpochMilli());
         });
 
         verify(masteries).deleteByPuuid("p-1");
@@ -173,7 +186,8 @@ class SummonerServiceTest {
 
         assertThat(service.findRiotIds(List.of("p-1", "p-2")))
                 .containsOnlyKeys("p-1")
-                .hasEntrySatisfying("p-1", riotId -> assertThat(riotId.tagLine()).isEqualTo("LAN1"));
+                .hasEntrySatisfying(
+                        "p-1", riotId -> assertThat(riotId.tagLine()).isEqualTo("LAN1"));
         assertThat(service.findRiotIds(List.of())).isEmpty();
     }
 
@@ -191,6 +205,29 @@ class SummonerServiceTest {
     void unsupportedServerIsRejectedBeforeAnyLookup() {
         assertThatThrownBy(() -> service.getProfile("Nexo", "LAN1", "XX")).isInstanceOf(BadRequestException.class);
         verifyNoInteractions(riotApiClient, summoners);
+    }
+
+    @Test
+    void synchronizationKeepsAHigherPeakAndRaisesALowerOne() {
+        // Current standing: GOLD II 57 LP in solo/duo (see stubRiotProfile).
+        LeaguePeak higher = new LeaguePeak("p-1", "RANKED_SOLO_5x5", "PLATINUM", "IV", 0, 1L);
+        when(summoners.findById("p-1")).thenReturn(Optional.of(stored(NOW.minus(Duration.ofMinutes(10)))));
+        when(riotApiClient.findAccountByPuuid("p-1", RiotServer.LAN)).thenReturn(ACCOUNT);
+        stubRiotProfile();
+        when(summoners.save(any(Summoner.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(leaguePeaks.findByPuuid("p-1")).thenReturn(List.of(higher));
+
+        service.refresh("p-1");
+
+        ArgumentCaptor<List<LeaguePeak>> saved = listCaptor();
+        verify(leaguePeaks).saveAll(saved.capture());
+        assertThat(saved.getValue()).isEmpty();
+        assertThat(higher.getTier()).isEqualTo("PLATINUM");
+
+        LeaguePeak lower = new LeaguePeak("p-1", "RANKED_SOLO_5x5", "GOLD", "II", 40, 1L);
+        assertThat(lower.raiseTo("GOLD", "II", 57, NOW.toEpochMilli())).isTrue();
+        assertThat(lower.getLeaguePoints()).isEqualTo(57);
+        assertThat(lower.getReachedAt()).isEqualTo(NOW.toEpochMilli());
     }
 
     private void stubRiotProfile() {

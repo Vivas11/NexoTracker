@@ -14,6 +14,7 @@ import java.util.List;
  * @param summonerLevel summoner level
  * @param lastUpdatedAt last synchronization with Riot (epoch milliseconds)
  * @param ranked        ranked standing per queue; empty when unranked
+ * @param peaks         highest standing recorded by NexoTracker per queue; empty until a ranked queue is seen
  */
 public record SummonerProfileResponse(
         String puuid,
@@ -24,4 +25,5 @@ public record SummonerProfileResponse(
         Long revisionDate,
         Long summonerLevel,
         Long lastUpdatedAt,
-        List<LeagueEntryResponse> ranked) {}
+        List<LeagueEntryResponse> ranked,
+        List<LeaguePeakResponse> peaks) {}

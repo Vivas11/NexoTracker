@@ -12,6 +12,7 @@ import com.vivascruz.nexotracker.summoner.dto.ChampionMasteryResponse;
 import com.vivascruz.nexotracker.summoner.dto.RiotIdResponse;
 import com.vivascruz.nexotracker.summoner.dto.SummonerProfileResponse;
 import java.time.Clock;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
@@ -41,6 +42,7 @@ public class SummonerService {
 
     private final SummonerRepository summoners;
     private final LeagueEntryRepository leagueEntries;
+    private final LeaguePeakRepository leaguePeaks;
     private final ChampionMasteryRepository masteries;
     private final RiotApiClient riotApiClient;
     private final SummonerMapper mapper;
@@ -51,6 +53,7 @@ public class SummonerService {
     public SummonerService(
             SummonerRepository summoners,
             LeagueEntryRepository leagueEntries,
+            LeaguePeakRepository leaguePeaks,
             ChampionMasteryRepository masteries,
             RiotApiClient riotApiClient,
             SummonerMapper mapper,
@@ -59,6 +62,7 @@ public class SummonerService {
             PlatformTransactionManager transactionManager) {
         this.summoners = summoners;
         this.leagueEntries = leagueEntries;
+        this.leaguePeaks = leaguePeaks;
         this.masteries = masteries;
         this.riotApiClient = riotApiClient;
         this.mapper = mapper;
@@ -77,9 +81,7 @@ public class SummonerService {
                 .findFirstByServerAndNameIgnoreCaseAndTagIgnoreCase(server.name(), name, tag)
                 .orElseGet(() -> {
                     RiotAccount account = riotApiClient.findAccountByRiotId(name, tag, server);
-                    return summoners
-                            .findById(account.puuid())
-                            .orElseGet(() -> synchronize(account, server, null));
+                    return summoners.findById(account.puuid()).orElseGet(() -> synchronize(account, server, null));
                 });
         if (summoner.getLastUpdatedAt() == null) {
             // Stored before ranked data existed: complete it once.
@@ -148,8 +150,7 @@ public class SummonerService {
     private boolean isInCooldown(Summoner summoner) {
         Long lastUpdatedAt = summoner.getLastUpdatedAt();
         return lastUpdatedAt != null
-                && clock.millis() - lastUpdatedAt
-                        < properties.refreshCooldown().toMillis();
+                && clock.millis() - lastUpdatedAt < properties.refreshCooldown().toMillis();
     }
 
     private Summoner resynchronize(Summoner summoner) {
@@ -213,13 +214,41 @@ public class SummonerService {
             Summoner saved = summoners.save(toSave);
             leagueEntries.deleteByPuuid(puuid);
             leagueEntries.saveAll(entries);
+            recordPeaks(puuid, entries, now);
             masteries.deleteByPuuid(puuid);
             masteries.saveAll(championMasteries);
             return saved;
         });
     }
 
+    /** Keeps the highest standing per queue: creates the peak of a new queue, raises a lower one. */
+    private void recordPeaks(String puuid, List<LeagueEntry> entries, long now) {
+        Map<String, LeaguePeak> peaks = leaguePeaks.findByPuuid(puuid).stream()
+                .collect(Collectors.toMap(LeaguePeak::getQueueType, Function.identity()));
+        List<LeaguePeak> changed = new ArrayList<>();
+        for (LeagueEntry entry : entries) {
+            if (entry.getTier() == null) {
+                continue;
+            }
+            LeaguePeak peak = peaks.get(entry.getQueueType());
+            if (peak == null) {
+                changed.add(new LeaguePeak(
+                        puuid,
+                        entry.getQueueType(),
+                        entry.getTier(),
+                        entry.getDivision(),
+                        entry.getLeaguePoints() == null ? 0 : entry.getLeaguePoints(),
+                        now));
+            } else if (peak.raiseTo(entry.getTier(), entry.getDivision(), entry.getLeaguePoints(), now)) {
+                changed.add(peak);
+            }
+        }
+        leaguePeaks.saveAll(changed);
+    }
+
     private SummonerProfileResponse toProfile(Summoner summoner) {
-        return mapper.toProfile(summoner, leagueEntries.findByPuuidOrderByQueueTypeDesc(summoner.getPuuid()));
+        String puuid = summoner.getPuuid();
+        return mapper.toProfile(
+                summoner, leagueEntries.findByPuuidOrderByQueueTypeDesc(puuid), leaguePeaks.findByPuuid(puuid));
     }
 }

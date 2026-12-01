@@ -25,7 +25,7 @@
 
     <div class="grid gap-5 py-6 xl:grid-cols-[300px_1fr_300px]">
       <aside class="space-y-3">
-        <app-ranked-cards [entries]="profileState.value.ranked" />
+        <app-ranked-cards [entries]="profileState.value.ranked" [peaks]="profileState.value.peaks ?? []" />
         @let liveState = liveGame();
         @if (liveState.status === 'ready') {
           <app-live-game-card [game]="liveState.value" />

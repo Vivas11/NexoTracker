@@ -70,6 +70,15 @@ public class RiotApiClient {
         return get(uri, ParameterizedTypeReference.forType(RiotAccount.class), "Riot account was not found");
     }
 
+    /**
+     * account-v1 by PUUID, cached ({@code app.cache.riot-ids-ttl}): names players of a ranking without
+     * spending a Riot call per visit. Profile synchronization uses the uncached {@link #findAccountByPuuid}.
+     */
+    @Cacheable(CacheConfig.RIOT_IDS)
+    public RiotAccount findCachedAccountByPuuid(String puuid, RiotServer server) {
+        return findAccountByPuuid(puuid, server);
+    }
+
     /** summoner-v4: summoner data of an account on a server. Uses platform routing. */
     public RiotSummoner findSummonerByPuuid(String puuid, RiotServer server) {
         URI uri = uri(server.platformHost() + "/lol/summoner/v4/summoners/by-puuid/{puuid}")
@@ -118,9 +127,7 @@ public class RiotApiClient {
                 .buildAndExpand(matchId)
                 .toUri();
         return get(
-                uri,
-                ParameterizedTypeReference.forType(RiotMatch.class),
-                "Match %s was not found".formatted(matchId));
+                uri, ParameterizedTypeReference.forType(RiotMatch.class), "Match %s was not found".formatted(matchId));
     }
 
     /**
@@ -156,8 +163,7 @@ public class RiotApiClient {
                 .buildAndExpand(puuid)
                 .toUri();
         try {
-            return Optional.of(
-                    get(uri, ParameterizedTypeReference.forType(RiotActiveGame.class), "Not in a game"));
+            return Optional.of(get(uri, ParameterizedTypeReference.forType(RiotActiveGame.class), "Not in a game"));
         } catch (ResourceNotFoundException notInGame) {
             return Optional.empty();
         }
@@ -176,7 +182,9 @@ public class RiotApiClient {
     /** lol-status-v4: maintenances and incidents. Uses platform routing; cached for a couple of minutes. */
     @Cacheable(CacheConfig.PLATFORM_STATUS)
     public RiotPlatformStatus findPlatformStatus(RiotServer server) {
-        URI uri = uri(server.platformHost() + "/lol/status/v4/platform-data").build().toUri();
+        URI uri = uri(server.platformHost() + "/lol/status/v4/platform-data")
+                .build()
+                .toUri();
         return get(uri, ParameterizedTypeReference.forType(RiotPlatformStatus.class), "Server status was not found");
     }
 
@@ -210,8 +218,9 @@ public class RiotApiClient {
         return switch (status.value()) {
             case 400 -> new BadRequestException("The Riot API rejected the request parameters.");
             case 404 -> new ResourceNotFoundException(notFoundMessage);
-            case 429 -> new ExternalServiceException(
-                    HttpStatus.SERVICE_UNAVAILABLE, "Riot API rate limit reached. Try again later.");
+            case 429 ->
+                new ExternalServiceException(
+                        HttpStatus.SERVICE_UNAVAILABLE, "Riot API rate limit reached. Try again later.");
             case 401, 403 -> {
                 log.error("Riot API rejected the API key (HTTP {}). Check RIOT_API_KEY.", status.value());
                 yield new ExternalServiceException(HttpStatus.BAD_GATEWAY, "The Riot API rejected the request.");

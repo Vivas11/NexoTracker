@@ -5,8 +5,8 @@ package com.vivascruz.nexotracker.ranking.dto;
  *
  * @param position     position in the server ladder; only for apex tiers ({@code null} otherwise)
  * @param puuid        Riot PUUID: open the profile with {@code GET /summoners/{puuid}?server=}
- * @param gameName     Riot ID game name when the player is tracked, otherwise {@code null}
- * @param tagLine      Riot ID tag line when the player is tracked, otherwise {@code null}
+ * @param gameName     Riot ID game name; {@code null} when it could not be resolved
+ * @param tagLine      Riot ID tag line; {@code null} when it could not be resolved
  * @param tier         tier
  * @param division     division (always I in apex tiers)
  * @param leaguePoints LP
