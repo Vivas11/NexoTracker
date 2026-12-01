@@ -4,8 +4,8 @@ import { inject, Injectable, signal } from '@angular/core';
 export type Theme = 'dark' | 'light';
 
 /**
- * Dark (default) or light theme. Both use the same CSS variables (styles.css); the light values apply
- * when `<html>` has the `light` class. The choice is remembered; without one the OS preference wins.
+ * Light (default) or dark theme. Both use the same CSS variables (styles.css); the light values apply
+ * when `<html>` has the `light` class. The choice is remembered; without one the light theme is used.
  * index.html applies the saved theme before Angular starts, so there is no flash on load.
  */
 @Injectable({ providedIn: 'root' })
@@ -39,10 +39,9 @@ export class ThemeService {
         return saved;
       }
     } catch {
-      // Storage disabled: fall back to the OS preference.
+      // Storage disabled: use the default.
     }
-    const prefersLight = this.document.defaultView?.matchMedia?.('(prefers-color-scheme: light)').matches;
-    return prefersLight ? 'light' : 'dark';
+    return 'light';
   }
 
   private apply(theme: Theme): void {

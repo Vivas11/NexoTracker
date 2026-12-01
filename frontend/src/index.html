@@ -6,14 +6,15 @@
     <base href="/" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <link rel="icon" type="image/png" href="favicon.png" />
-    <!-- Applies the saved theme before the first paint (no flash of the dark theme). -->
+    <!-- Applies the saved theme before the first paint. Light is the default; dark only when chosen. -->
     <script>
+      var theme = null;
       try {
-        var theme = localStorage.getItem('nexotracker-theme');
-        if (theme === 'light' || (!theme && matchMedia('(prefers-color-scheme: light)').matches)) {
-          document.documentElement.classList.add('light');
-        }
+        theme = localStorage.getItem('nexotracker-theme');
       } catch (e) {}
+      if (theme !== 'dark') {
+        document.documentElement.classList.add('light');
+      }
     </script>
     <!-- Runtime configuration (API URL...). Must load before the application bundle. -->
     <script src="config.js"></script>
