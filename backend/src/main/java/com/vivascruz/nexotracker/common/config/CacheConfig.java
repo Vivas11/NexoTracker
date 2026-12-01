@@ -22,24 +22,28 @@ public class CacheConfig {
     public static final String LEAGUE_ENTRIES = "riot-league-entries";
     public static final String CHAMPION_ROTATIONS = "riot-champion-rotations";
     public static final String PLATFORM_STATUS = "riot-platform-status";
+    /** Riot IDs (account-v1 by PUUID) of ranking players: one small entry per player. */
+    public static final String RIOT_IDS = "riot-ids";
 
     private static final long MAXIMUM_ENTRIES = 500;
+    private static final long MAXIMUM_RIOT_IDS = 20_000;
 
     @Bean
     CacheManagerCustomizer<CaffeineCacheManager> riotCaches(RiotCacheProperties properties) {
         return manager -> {
-            register(manager, APEX_LEAGUES, properties.rankingsTtl());
-            register(manager, LEAGUE_ENTRIES, properties.rankingsTtl());
-            register(manager, CHAMPION_ROTATIONS, properties.championRotationTtl());
-            register(manager, PLATFORM_STATUS, properties.platformStatusTtl());
+            register(manager, APEX_LEAGUES, properties.rankingsTtl(), MAXIMUM_ENTRIES);
+            register(manager, LEAGUE_ENTRIES, properties.rankingsTtl(), MAXIMUM_ENTRIES);
+            register(manager, CHAMPION_ROTATIONS, properties.championRotationTtl(), MAXIMUM_ENTRIES);
+            register(manager, PLATFORM_STATUS, properties.platformStatusTtl(), MAXIMUM_ENTRIES);
+            register(manager, RIOT_IDS, properties.riotIdsTtl(), MAXIMUM_RIOT_IDS);
         };
     }
 
-    private static void register(CaffeineCacheManager manager, String name, Duration ttl) {
+    private static void register(CaffeineCacheManager manager, String name, Duration ttl, long maximumSize) {
         manager.registerCustomCache(
                 name,
                 Caffeine.newBuilder()
-                        .maximumSize(MAXIMUM_ENTRIES)
+                        .maximumSize(maximumSize)
                         .expireAfterWrite(ttl)
                         .build());
     }
