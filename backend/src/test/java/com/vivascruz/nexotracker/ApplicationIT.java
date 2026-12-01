@@ -38,16 +38,15 @@ class ApplicationIT {
         mockMvc.perform(get("/v3/api-docs"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.info.title").value("NexoTracker API"))
-                .andExpect(jsonPath("$.paths['/summoners/{server}/{gameName}/{tagLine}']").exists())
-                .andExpect(jsonPath("$.paths['/summoners/{puuid}/matches']").exists())
-                .andExpect(jsonPath("$.paths['/matches/{matchId}']").exists())
-                .andExpect(jsonPath("$.paths['/rankings/{server}/{queue}']").exists())
-                .andExpect(jsonPath("$.paths['/summoners/{puuid}/live-game']").exists())
-                .andExpect(jsonPath("$.paths['/champions/rotation/{server}']").exists())
-                .andExpect(jsonPath("$.paths['/champions/{championName}/stats']").exists())
-                .andExpect(jsonPath("$.paths['/summoners/{puuid}/champion-stats']").exists())
-                .andExpect(jsonPath("$.paths['/servers/{server}/status']").exists())
-                .andExpect(jsonPath("$.paths['/summoner/getSummonerByTag']").exists());
+                .andExpect(jsonPath("$.paths['/api/summoners/{server}/{gameName}/{tagLine}']").exists())
+                .andExpect(jsonPath("$.paths['/api/summoners/{puuid}/matches']").exists())
+                .andExpect(jsonPath("$.paths['/api/matches/{matchId}']").exists())
+                .andExpect(jsonPath("$.paths['/api/rankings/{server}/{queue}']").exists())
+                .andExpect(jsonPath("$.paths['/api/summoners/{puuid}/live-game']").exists())
+                .andExpect(jsonPath("$.paths['/api/champions/rotation/{server}']").exists())
+                .andExpect(jsonPath("$.paths['/api/champions/{championName}/stats']").exists())
+                .andExpect(jsonPath("$.paths['/api/summoners/{puuid}/champion-stats']").exists())
+                .andExpect(jsonPath("$.paths['/api/servers/{server}/status']").exists());
     }
 
     @Test

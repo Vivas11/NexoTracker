@@ -1,0 +1,84 @@
+<div class="mx-auto max-w-[1344px] px-4 pb-20 lg:px-8">
+  @let profileState = profile();
+  @if (profileState.status === 'loading') {
+    <div class="py-12"><app-state-panel state="loading" /></div>
+  } @else if (profileState.status === 'error') {
+    <div class="py-12">
+      @if (profileState.error.isNotFound) {
+        <app-state-panel
+          state="empty"
+          title="No encontramos ese invocador"
+          message="Comprueba el Riot ID y el servidor."
+        />
+      } @else {
+        <app-state-panel
+          state="error"
+          title="No pudimos cargar el perfil"
+          [message]="profileState.error.message"
+          retryable
+          (retry)="reload.update((n) => n + 1)"
+        />
+      }
+    </div>
+  } @else {
+    <app-profile-header [profile]="profileState.value" [refreshing]="refreshing()" (refresh)="refresh()" />
+
+    <div class="grid gap-5 py-6 xl:grid-cols-[300px_1fr_300px]">
+      <aside class="space-y-3">
+        <app-ranked-cards [entries]="profileState.value.ranked" />
+        @let liveState = liveGame();
+        @if (liveState.status === 'ready') {
+          <app-live-game-card [game]="liveState.value" />
+        }
+      </aside>
+
+      <section>
+        <div class="mb-4">
+          <span class="text-[8px] font-bold tracking-widest text-app-accent">HISTORIAL</span>
+          <h2 class="mt-1 text-xl font-bold">Partidas recientes</h2>
+        </div>
+        @if (matchesStatus() === 'error' && matches().length === 0) {
+          <app-state-panel
+            state="error"
+            title="No pudimos cargar el historial"
+            retryable
+            (retry)="loadMoreMatches()"
+          />
+        } @else if (matchesStatus() === 'loading' && matches().length === 0) {
+          <app-state-panel state="loading" />
+        } @else {
+          <app-match-history [matches]="matches()" />
+          @if (hasMoreMatches() || matchesStatus() === 'loading') {
+            <div class="mt-4 flex justify-center">
+              @if (matchesStatus() === 'loading') {
+                <app-spinner label="Cargando partidas…" />
+              } @else {
+                <button appButton variant="secondary" type="button" (click)="loadMoreMatches()">
+                  Cargar más
+                </button>
+              }
+            </div>
+          }
+        }
+      </section>
+
+      <aside class="space-y-3">
+        @let masteriesState = masteries();
+        @if (masteriesState.status === 'ready') {
+          <app-mastery-grid [masteries]="masteriesState.value" />
+        } @else if (masteriesState.status === 'loading') {
+          <app-spinner label="Cargando maestrías…" />
+        }
+        <div>
+          <span class="mb-2 block text-[8px] font-bold tracking-widest text-app-accent">POR CAMPEÓN</span>
+          @let statsState = championStats();
+          @if (statsState.status === 'ready') {
+            <app-champion-performance-table [champions]="topChampions(statsState.value)" />
+          } @else if (statsState.status === 'loading') {
+            <app-spinner label="Calculando estadísticas…" />
+          }
+        </div>
+      </aside>
+    </div>
+  }
+</div>

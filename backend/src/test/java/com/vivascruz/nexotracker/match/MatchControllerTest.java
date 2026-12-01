@@ -37,7 +37,7 @@ class MatchControllerTest {
                 .thenReturn(List.of(mapper.toSummary(
                         mapper.fromRiot(RiotMatchFixtures.riotMatch("LA1_1")), RiotMatchFixtures.PLAYER)));
 
-        mockMvc.perform(get("/summoners/p-1/matches"))
+        mockMvc.perform(get("/api/summoners/p-1/matches"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].matchId").value("LA1_1"))
                 .andExpect(jsonPath("$[0].player.championName").value("Ahri"))
@@ -47,7 +47,7 @@ class MatchControllerTest {
 
     @Test
     void historyPageSizeIsLimited() throws Exception {
-        mockMvc.perform(get("/summoners/p-1/matches").param("count", "21"))
+        mockMvc.perform(get("/api/summoners/p-1/matches").param("count", "21"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.errors[0].field").value("count"));
         verifyNoInteractions(service);
@@ -58,7 +58,7 @@ class MatchControllerTest {
         when(service.getMatch("LA1_1"))
                 .thenReturn(mapper.toDetail(mapper.fromRiot(RiotMatchFixtures.riotMatch("LA1_1"))));
 
-        mockMvc.perform(get("/matches/LA1_1"))
+        mockMvc.perform(get("/api/matches/LA1_1"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.teams.length()").value(2))
                 .andExpect(jsonPath("$.teams[0].participants").isArray());
@@ -68,7 +68,7 @@ class MatchControllerTest {
     void unknownMatchIsNotFound() throws Exception {
         when(service.getMatch("LA1_9")).thenThrow(new ResourceNotFoundException("Match LA1_9 was not found"));
 
-        mockMvc.perform(get("/matches/LA1_9"))
+        mockMvc.perform(get("/api/matches/LA1_9"))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.type").value("urn:problem-type:not-found"));
     }

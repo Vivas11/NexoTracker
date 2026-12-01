@@ -1,9 +1,10 @@
-# MySQL + Spring Boot API.
+# Full stack: MySQL + Spring Boot API + Angular served by nginx.
 #
 #   cp .env.example .env      # then set at least RIOT_API_KEY
 #   docker compose up --build
+#   open http://localhost:8080
 #
-# Only the database:  docker compose up -d db   (for `./mvnw spring-boot:run` from backend/)
+# Only the database:  docker compose up -d db   (for `./mvnw spring-boot:run` + `npm start`)
 
 name: nexotracker
 
@@ -38,10 +39,22 @@ services:
       DB_PASSWORD: ${DB_PASSWORD:-nexo123}
       # Required: the backend refuses to start while it is empty.
       RIOT_API_KEY: ${RIOT_API_KEY:-}
-      APP_SECURITY_CORS_ALLOWED_ORIGINS: ${APP_SECURITY_CORS_ALLOWED_ORIGINS:-http://localhost:4200}
+      # Empty: the browser reaches the API through the frontend proxy (same origin).
+      APP_SECURITY_CORS_ALLOWED_ORIGINS: ${APP_SECURITY_CORS_ALLOWED_ORIGINS:-}
       SWAGGER_UI_ENABLED: ${SWAGGER_UI_ENABLED:-false}
     ports:
       - "${BACKEND_PORT:-8081}:8081"
+
+  frontend:
+    build: ./frontend
+    depends_on:
+      backend:
+        condition: service_healthy
+    environment:
+      API_UPSTREAM: http://backend:8081
+      APP_API_URL: /api
+    ports:
+      - "${FRONTEND_PORT:-8080}:8080"
 
 volumes:
   mysql_data:

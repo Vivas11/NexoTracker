@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <title>NexoTracker</title>
+    <base href="/" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" type="image/png" href="favicon.png" />
+    <!-- Applies the saved theme before the first paint (no flash of the dark theme). -->
+    <script>
+      try {
+        var theme = localStorage.getItem('nexotracker-theme');
+        if (theme === 'light' || (!theme && matchMedia('(prefers-color-scheme: light)').matches)) {
+          document.documentElement.classList.add('light');
+        }
+      } catch (e) {}
+    </script>
+    <!-- Runtime configuration (API URL...). Must load before the application bundle. -->
+    <script src="config.js"></script>
+  </head>
+  <body>
+    <app-root></app-root>
+  </body>
+</html>

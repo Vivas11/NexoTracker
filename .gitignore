@@ -17,14 +17,14 @@ hs_err_pid*
 replay_pid*
 
 # ---- Node / Angular (frontend) ----
-nexotrackerfront/node_modules/
-nexotrackerfront/dist/
-nexotrackerfront/.angular/
-nexotrackerfront/coverage/
+frontend/node_modules/
+frontend/dist/
+frontend/.angular/
+frontend/coverage/
 npm-debug.log*
 
 # Data Dragon assets (downloaded locally, too large for the repository)
-/nexotrackerfront/public/dragontail-*
+/frontend/public/dragontail-*
 
 # ---- IDEs ----
 .idea/
